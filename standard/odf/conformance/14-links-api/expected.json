@@ -1,0 +1,27 @@
+{
+  "odf": 1,
+  "children": [
+    {
+      "kind": "folder", "path": "api", "slug": "api", "title": "Api", "order": null,
+      "children": [
+        { "kind": "openapi", "path": "api/admin.json", "slug": "admin", "title": "Admin API", "order": null },
+        { "kind": "openapi", "path": "api/shop.yaml", "slug": "shop", "title": "Shop API", "order": null }
+      ]
+    },
+    { "kind": "page", "path": "use.md", "slug": "use", "title": "Use the API", "order": null }
+  ],
+  "links": {
+    "use.md": [
+      { "href": "api:POST /v1/carts", "target": { "kind": "operation", "path": "api/shop.yaml", "method": "POST", "endpoint": "/v1/carts" } },
+      { "href": "api:GET%20/v1/carts", "target": { "kind": "operation", "path": "api/shop.yaml", "method": "GET", "endpoint": "/v1/carts" } },
+      { "href": "api:GET /v1/carts/{cartId}", "target": { "kind": "operation", "path": "api/shop.yaml", "method": "GET", "endpoint": "/v1/carts/{cartId}" } },
+      { "href": "api:get%20/v1/carts/%7BcartId%7D", "target": { "kind": "operation", "path": "api/shop.yaml", "method": "GET", "endpoint": "/v1/carts/{cartId}" } },
+      { "href": "api:GET /health", "target": { "kind": "operation", "path": "api/admin.json", "method": "GET", "endpoint": "/health" } },
+      { "href": "api:DELETE /v1/carts", "target": null },
+      { "href": "api:PARAMETERS /v1/carts/{cartId}", "target": null },
+      { "href": "api:GET /v1/carts/42", "target": null },
+      { "href": "api:GET /v1/carts/", "target": null },
+      { "href": "api:GET /nowhere", "target": null }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "odf": 1,
+  "title": "Project docs",
+  "page": "README.md",
+  "children": [
+    {
+      "kind": "folder", "path": "install", "slug": "install", "title": "Install it", "order": 2, "page": "install/README.md",
+      "children": [
+        { "kind": "page", "path": "install/linux.md", "slug": "linux", "title": "Linux", "order": null }
+      ]
+    },
+    { "kind": "page", "path": "about.md", "slug": "about", "title": "About", "order": null },
+    {
+      "kind": "folder", "path": "faq", "slug": "faq", "title": "Faq", "order": null, "page": "faq/Readme.md",
+      "children": [
+        { "kind": "page", "path": "faq/billing.md", "slug": "billing", "title": "Billing", "order": null }
+      ]
+    }
+  ]
+}

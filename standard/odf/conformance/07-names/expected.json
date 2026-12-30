@@ -1,0 +1,17 @@
+{
+  "odf": 1,
+  "children": [
+    { "kind": "page", "path": "2_Straße.md", "slug": "strasse", "title": "Straße", "order": null },
+    { "kind": "page", "path": "10 FAQ & tips.md", "slug": "faq-tips", "title": "FAQ & tips", "order": null },
+    { "kind": "page", "path": "!!!.md", "slug": "item", "title": "!!!", "order": null },
+    { "kind": "page", "path": "custom.md", "slug": "v2-setup", "title": "Custom slug", "order": null },
+    { "kind": "page", "path": "Getting Started.md", "slug": "getting-started", "title": "Getting Started", "order": null },
+    {
+      "kind": "folder", "path": "Hướng dẫn", "slug": "huong-dan", "title": "Hướng dẫn", "order": null,
+      "children": [
+        { "kind": "page", "path": "Hướng dẫn/01-Cài đặt.md", "slug": "cai-dat", "title": "Cài đặt", "order": null }
+      ]
+    },
+    { "kind": "page", "path": "日本語.md", "slug": "日本語", "title": "日本語", "order": null }
+  ]
+}

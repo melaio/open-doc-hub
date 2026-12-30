@@ -1,0 +1,25 @@
+{
+  "odf": 1,
+  "title": "Product docs",
+  "page": "index.md",
+  "children": [
+    {
+      "kind": "folder", "path": "guides", "slug": "guides", "title": "Guides", "order": null,
+      "children": [
+        { "kind": "page", "path": "guides/use.md", "slug": "use", "title": "Use", "order": null }
+      ]
+    },
+    {
+      "kind": "folder", "path": "internal", "slug": "internal", "title": "Internal", "order": null,
+      "children": [
+        { "kind": "page", "path": "internal/secret-10.md", "slug": "secret-10", "title": "Not matched: two characters", "order": null }
+      ]
+    },
+    { "kind": "page", "path": "start.md", "slug": "start", "title": "Start", "order": null }
+  ],
+  "refusedManifests": [
+    "{ \"odf\": 2 }",
+    "{ \"odf\": \"1\" }",
+    "{ \"title\": \"No version\" }"
+  ]
+}

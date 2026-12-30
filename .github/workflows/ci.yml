@@ -1,0 +1,131 @@
+name: ci
+
+on:
+  # Branches only: a version tag runs these jobs through release.yml before it publishes (US-H1.8/AC5).
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+
+jobs:
+  test:
+    # US-H1.2/AC8: the same server suite on SQLite and on Postgres.
+    name: test (${{ matrix.db }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [sqlite, postgres]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hub
+          POSTGRES_PASSWORD: hub
+          POSTGRES_DB: hub
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hub"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      HUB_DATABASE_URL: ${{ matrix.db == 'postgres' && 'postgres://hub:hub@localhost:5432/hub' || 'file:/tmp/hub-ci.sqlite' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @beepost-hub/format test
+      # US-H2.2: OpenAPI import
+      - run: pnpm --filter @beepost-hub/openapi typecheck
+      - run: pnpm --filter @beepost-hub/openapi test
+      # US-H8.4: the Open Docs Folder reader, its conformance cases and its time limit (AC4)
+      - run: pnpm --filter @beepost-hub/odf typecheck
+      - run: pnpm --filter @beepost-hub/odf test
+      # US-H11.1: the spec reader (its comparison with Melaio's own reader is skipped without a melaio-one checkout)
+      - run: pnpm --filter @beepost-hub/specs typecheck
+      - run: pnpm --filter @beepost-hub/specs test
+      - run: pnpm --filter @beepost-hub/runner typecheck
+      - run: pnpm --filter @beepost-hub/runner test
+      - run: pnpm --filter @beepost-hub/server typecheck
+      - run: pnpm --filter @beepost-hub/server test
+      # US-H1.7: the beepost CLI; its JUnit test validates the report with xmllint
+      - run: command -v xmllint || (sudo apt-get update && sudo apt-get install -y libxml2-utils)
+      - run: pnpm --filter @beepost/cli typecheck
+      - run: pnpm --filter @beepost/cli test
+      # US-H1.6: the web UI — typecheck, form tests, no screen IDs in the production bundle (AC9)
+      - run: pnpm --filter @beepost-hub/web typecheck
+      - run: pnpm --filter @beepost-hub/web test
+      - run: pnpm --filter @beepost-hub/web check:prod
+      # US-H1.6 end to end against a local hub (always SQLite), so once
+      - run: pnpm --filter @beepost-hub/web exec playwright install --with-deps chromium
+        if: matrix.db == 'sqlite'
+      - run: pnpm --filter @beepost-hub/web e2e
+        if: matrix.db == 'sqlite'
+
+  image:
+    # US-H1.8: the Docker image (AC1), compose with Postgres and GET /healthz (AC2, AC3), the Melaio round-trip on that
+    # stack with the image's own beepost (AC4), and data kept across down && up (AC6). scripts/ci/docker-checks.sh runs
+    # the same way locally.
+    name: image and compose
+    runs-on: ubuntu-latest
+    env:
+      HUB_IMAGE: open-doc-hub:ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: open-doc-hub:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: "AC1: uid 10001, Node 22, no dev dependency, no source map, /app read-only"
+        run: bash scripts/ci/docker-checks.sh image
+      - name: "AC3: a .env with HUB_SECRET_KEY and the first admin only"
+        run: |
+          {
+            echo "HUB_SECRET_KEY=$(openssl rand -base64 32)"
+            echo "HUB_ADMIN_EMAIL=admin@hub.test"
+            echo "HUB_ADMIN_PASSWORD=admin-password-e2e"
+          } > .env
+      - run: docker compose pull db
+      - name: "AC2 + AC3: docker compose up; healthy within 60 s; migrations ran"
+        run: bash scripts/ci/docker-checks.sh up 60
+      - name: "AC2: /healthz is 503 while Postgres is down"
+        run: bash scripts/ci/docker-checks.sh db-down
+      - name: "AC4: the mock API on the hub's loopback"
+        run: bash scripts/ci/docker-checks.sh mock
+      - run: pnpm --filter @beepost-hub/web exec playwright install --with-deps chromium
+      - name: "AC4: import from Melaio, edit in the UI, beepost run, export, byte comparison"
+        env:
+          E2E_HUB_URL: http://127.0.0.1:8080
+          E2E_BEEPOST: docker compose -f ${{ github.workspace }}/docker-compose.yml exec -T -e BEEPOST_TOKEN hub beepost
+          E2E_EXPORT_TO: ${{ runner.temp }}/roundtrip-export.json
+        run: pnpm --filter @beepost-hub/web e2e roundtrip.spec.ts
+      - name: "AC6: data survives docker compose down && docker compose up"
+        run: bash scripts/ci/docker-checks.sh persist "${{ runner.temp }}/roundtrip-export.json"
+      - name: Compose logs
+        if: failure()
+        run: docker compose logs --tail 200
+      - name: Remove the stack
+        if: always()
+        run: |
+          docker rm -f e2e-mock || true
+          docker compose down -v --remove-orphans || true

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tree.schema.json",
+  "title": "ODF tree",
+  "description": "What a reader makes of an Open Docs Folder, version 1. The top level is the root folder, which has no slug. Keys not listed here are allowed, at the top level and in a node.",
+  "type": "object",
+  "required": ["odf", "children"],
+  "properties": {
+    "odf": {
+      "description": "The version of the standard.",
+      "type": "integer",
+      "const": 1
+    },
+    "title": {
+      "description": "The root's title; absent when it has none (rule 4.3).",
+      "type": "string",
+      "minLength": 1
+    },
+    "page": {
+      "description": "The path of the root's page; absent when it has none (rule 4.1).",
+      "$ref": "#/$defs/path"
+    },
+    "children": { "$ref": "#/$defs/children" }
+  },
+  "$defs": {
+    "path": {
+      "description": "A path relative to the root, `/`-separated, with no empty, `.` or `..` segment.",
+      "type": "string",
+      "minLength": 1,
+      "not": { "pattern": "^/|/$|//|(^|/)\\.\\.?(/|$)" }
+    },
+    "children": {
+      "description": "The items of a folder, in order (rule 4.5).",
+      "type": "array",
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "node": {
+      "type": "object",
+      "required": ["kind", "path", "slug", "title", "order"],
+      "properties": {
+        "kind": { "enum": ["page", "folder", "openapi", "notebook"] },
+        "path": { "$ref": "#/$defs/path" },
+        "slug": {
+          "description": "The item's slug, unique within its folder (section 5).",
+          "type": "string",
+          "pattern": "^[^/]+$"
+        },
+        "title": {
+          "description": "The item's title (section 3).",
+          "type": "string",
+          "minLength": 1
+        },
+        "order": {
+          "description": "The item's `order` key; `null` when it has none. A number prefix is not an `order`.",
+          "type": ["number", "null"]
+        }
+      },
+      "if": { "properties": { "kind": { "const": "folder" } } },
+      "then": {
+        "required": ["children"],
+        "properties": {
+          "page": {
+            "description": "The path of the folder's page; absent when it has none (rule 4.1).",
+            "$ref": "#/$defs/path"
+          },
+          "children": { "$ref": "#/$defs/children" }
+        }
+      },
+      "else": {
+        "properties": {
+          "page": false,
+          "children": false
+        }
+      }
+    }
+  }
+}

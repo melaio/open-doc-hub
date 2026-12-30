@@ -1,0 +1,35 @@
+{
+  "odf": 1,
+  "children": [
+    {
+      "kind": "folder", "path": "data", "slug": "data", "title": "Data", "order": null,
+      "children": [
+        { "kind": "openapi", "path": "data/api.yaml", "slug": "api", "title": "Data API", "order": null }
+      ]
+    },
+    {
+      "kind": "folder", "path": "guides", "slug": "guides", "title": "Guides", "order": null,
+      "children": [
+        { "kind": "page", "path": "guides/use.md", "slug": "use", "title": "Use", "order": null }
+      ]
+    },
+    { "kind": "notebook", "path": "try.json", "slug": "try", "title": "Try it", "order": null }
+  ],
+  "links": {
+    "guides/use.md": [
+      { "href": "assets/diagram.svg", "target": { "kind": "asset", "path": "guides/assets/diagram.svg" } },
+      { "href": "../images/logo%20big.svg", "target": { "kind": "asset", "path": "images/logo big.svg" } },
+      { "href": "/images/logo%20big.svg", "target": { "kind": "asset", "path": "images/logo big.svg" } },
+      { "href": "../data/values.json", "target": { "kind": "asset", "path": "data/values.json" } },
+      { "href": "../data/api.yaml", "target": { "kind": "openapi", "path": "data/api.yaml" } },
+      { "href": "../try.json", "target": { "kind": "notebook", "path": "try.json" } },
+      { "href": "assets/missing.svg", "target": null },
+      { "href": "../images/.hidden.svg", "target": null },
+      { "href": "../../secret.svg", "target": null },
+      { "href": "../outside/expected.json", "target": null }
+    ]
+  },
+  "symlinks": [
+    { "path": "outside", "to": ".." }
+  ]
+}

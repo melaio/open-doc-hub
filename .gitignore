@@ -1,0 +1,7 @@
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+# docker compose's settings (HUB_SECRET_KEY, the admin's password): never committed
+.env

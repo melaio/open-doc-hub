@@ -1,0 +1,2 @@
+# The node_modules folders in here are fixtures: 09-ignored proves that readers skip them.
+!node_modules/

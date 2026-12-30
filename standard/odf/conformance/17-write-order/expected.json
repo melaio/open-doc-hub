@@ -1,0 +1,36 @@
+{
+  "odf": 1,
+  "children": [
+    { "kind": "page", "path": "first.md", "slug": "first", "title": "First", "order": 1 },
+    { "kind": "page", "path": "fourth.md", "slug": "4th", "title": "Fourth", "order": null },
+    { "kind": "page", "path": "second.md", "slug": "second", "title": "Second", "order": null },
+    { "kind": "page", "path": "third.md", "slug": "third", "title": "Third", "order": null }
+  ],
+  "edits": [
+    {
+      "op": "set", "at": "first.md", "set": { "order": 2 },
+      "expect": { "files": { "first.md": "---\ntitle: First\norder: 2 # its place in the menu\n---\nOne.\n" } }
+    },
+    {
+      "op": "set", "at": "second.md", "set": { "order": 1 },
+      "expect": { "files": { "second.md": "---\ntitle: Second\nx-owner: ops\norder: 1\n---\nTwo.\n" } }
+    },
+    {
+      "op": "set", "at": "third.md", "set": { "order": 1.5 },
+      "expect": { "files": { "third.md": "---\norder: 1.5\n---\n# Third\n" } }
+    },
+    {
+      "op": "set", "at": "fourth.md", "set": { "order": 4, "title": "Number four" },
+      "expect": { "files": { "fourth.md": "---\nslug: \"4th\"\ntitle: Number four\norder: 4\n---\nFour.\n" } }
+    }
+  ],
+  "after": {
+    "odf": 1,
+    "children": [
+      { "kind": "page", "path": "second.md", "slug": "second", "title": "Second", "order": 1 },
+      { "kind": "page", "path": "third.md", "slug": "third", "title": "Third", "order": 1.5 },
+      { "kind": "page", "path": "first.md", "slug": "first", "title": "First", "order": 2 },
+      { "kind": "page", "path": "fourth.md", "slug": "4th", "title": "Number four", "order": 4 }
+    ]
+  }
+}

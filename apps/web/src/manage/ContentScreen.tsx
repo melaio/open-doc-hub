@@ -1,0 +1,307 @@
+// SCR-MANAGE-CONTENT — the shell's first section (US-H7.1/AC1): the workspace's guide tree and, for the page in the URL
+// (`/w/:ws/manage/content/<page>`), its frontmatter panel, its Markdown and a preview by the portal's renderer (US-H7.2).
+// A viewer sees the same, read-only (AC6).
+// US-H7.4: the preview shows the images next to the page (AC2); an image pasted or dropped in the editor goes next to the
+// page and its link is inserted (AC5).
+// US-H7.7: on a workspace with a git repo, a save the repository refused shows ConflictView (AC3), and a save that wasn't
+// pushed says so (AC4).
+// Calls: API-GUIDE-TREE, API-GUIDE-GET, API-GUIDE-SAVE, API-GUIDE-CREATE, API-GUIDE-MOVE, API-GUIDE-DELETE,
+// API-GUIDE-ENDPOINTS, API-GUIDE-LINKS, API-GUIDE-ASSET, API-GUIDE-ASSET-UPLOAD, API-WORKSPACE-LIST.
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import type { Options } from "react-markdown";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { parseFrontmatter } from "@beepost-hub/odf/frontmatter";
+import { ApiError, enc } from "../api";
+import { PlusIcon } from "../Icon";
+import { Markdown } from "../Markdown";
+import {
+  createGuide, deleteGuide, deleteGuideFolder, getGuide, getGuideTree, listEndpoints, moveGuide, saveGuide, uploadGuideAsset, type Guide,
+  type GuideConflict, type GuideNode, type GuideSaved,
+} from "../portal/api";
+import { components } from "../portal/GuideDetail";
+import { endpointKey, guideMarkdown } from "../portal/markdown";
+import type { MoreItem } from "../portal/MoreMenu";
+import { useGuideLinks } from "../portal/useGuideLinks";
+import { Screen } from "../Screen";
+import { atLeast, messageOf, useLoad, useWorkspace } from "../util";
+import { ConflictView, conflictOf } from "./ConflictView";
+import { childOf, ContentTree, contentUrl, nameOf, parentOf } from "./ContentTree";
+import { FrontmatterPanel } from "./FrontmatterPanel";
+import { useUnsaved } from "./useUnsaved";
+
+// CodeMirror's editor is its own bundle, loaded when a page opens.
+const MarkdownEditor = lazy(() => import("./MarkdownEditor").then((m) => ({ default: m.MarkdownEditor })));
+
+const SAVE_FIRST = "Save or undo your changes to the open page first.";
+
+/** US-H7.7/AC4: the push error of a save that was committed but not pushed; undefined when it was pushed (or no repo). */
+const unpushed = (s: GuideSaved): string | undefined => (s.git && !s.git.pushed ? s.git.error ?? "the push failed" : undefined);
+
+export function ContentScreen() {
+  const { ws = "", "*": path = "" } = useParams();
+  const navigate = useNavigate();
+  const workspace = useWorkspace(ws);
+  const canEdit = atLeast(workspace.data?.role, "editor");
+  const tree = useLoad(() => getGuideTree(ws), [ws]);
+  const endpoints = useLoad(() => listEndpoints(ws), [ws]);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  useUnsaved(dirty);
+  useEffect(() => setError(undefined), [ws, path]);
+
+  const known = useMemo(() => new Set((endpoints.data ?? []).map((e) => endpointKey(e.method, e.path))), [endpoints.data]);
+
+  /** Changes the tree, then opens the page `work` answers ("" closes the open one; undefined stays). */
+  async function change(work: () => Promise<string | undefined>) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const open = await work();
+      tree.reload();
+      if (open !== undefined) navigate(contentUrl(ws, open));
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Whether the open page is `node` or in it. */
+  const isOpen = (node: GuideNode): boolean => (node.kind === "page" ? path === node.path : path.startsWith(`${node.path}/`));
+
+  function create(kind: "page" | "folder", parent: string) {
+    if (dirty) return setError(SAVE_FIRST);
+    const title = window.prompt(`Title of the new ${kind}${parent ? ` in ${parent}` : ""}`)?.trim();
+    if (title) void change(async () => (await createGuide(ws, { kind, parent, title })).path);
+  }
+
+  function move(node: GuideNode, to: string) {
+    if (to === node.path) return;
+    if (dirty && isOpen(node)) return setError(SAVE_FIRST);
+    void change(async () => {
+      await moveGuide(ws, node.path, to, node.kind === "page" ? "page" : "folder");
+      return isOpen(node) ? `${to}${path.slice(node.path.length)}` : undefined;
+    });
+  }
+
+  function rename(node: GuideNode) {
+    const name = window.prompt(`New file name of ${node.title} (its title stays)`, nameOf(node.path))?.trim();
+    if (!name) return;
+    if (name.includes("/")) return setError("A file name has no /: drag the page to another folder to move it.");
+    move(node, childOf(parentOf(node.path), name));
+  }
+
+  function remove(node: GuideNode) {
+    if (dirty && isOpen(node)) return setError(SAVE_FIRST);
+    if (!window.confirm(node.kind === "page" ? `Move ${node.title} to the trash?` : `Delete the folder ${node.title}? It must be empty but for its own page.`)) return;
+    void change(async () => {
+      if (node.kind === "page") await deleteGuide(ws, node.path, (await getGuide(ws, node.path)).version);
+      else await deleteGuideFolder(ws, node.path);
+      return isOpen(node) ? "" : undefined;
+    });
+  }
+
+  const menu = (node: GuideNode): MoreItem[] => (canEdit ? [
+    ...(node.kind === "group" ? [
+      { label: "New page…", onSelect: () => create("page", node.path) },
+      { label: "New folder…", onSelect: () => create("folder", node.path) },
+    ] : []),
+    { label: "Rename…", onSelect: () => rename(node) },
+    { label: "Delete…", onSelect: () => remove(node) },
+  ] : []);
+
+  return (
+    <Screen id="SCR-MANAGE-CONTENT">
+      <div className="head">
+        <div>
+          <h1>Content</h1>
+          <p className="muted">The guide pages of this workspace.</p>
+        </div>
+        <Link className="btn" to={`/w/${enc(ws)}/guides`}>Open the guides</Link>
+      </div>
+      {[workspace.error, tree.error, error].map((e, i) => e && <p key={i} className="error" role="alert">{e}</p>)}
+      <div className="content">
+        <div>
+          {canEdit && (
+            <div className="inline">
+              <button type="button" className="btn small" disabled={busy} onClick={() => create("page", "")}><PlusIcon />New page</button>
+              <button type="button" className="btn small" disabled={busy} onClick={() => create("folder", "")}><PlusIcon />New folder</button>
+            </div>
+          )}
+          {tree.data && (
+            <ContentTree
+              ws={ws}
+              tree={tree.data.tree}
+              current={path}
+              marks={tree.data.audiences}
+              menu={menu}
+              onMove={canEdit && !busy ? (node, folder) => move(node, childOf(folder, nameOf(node.path))) : undefined}
+            />
+          )}
+        </div>
+        {!path && tree.data && (
+          <p className="muted">{tree.data.tree.length ? "Pick a page to open it." : "This workspace has no guides yet."}</p>
+        )}
+        {path && workspace.data && (
+          <PageEditor
+            key={`${ws}/${path}`}
+            ws={ws}
+            path={path}
+            canEdit={canEdit}
+            // Once the endpoints are known, so an api: link never shows as unknown while they load.
+            known={endpoints.data || endpoints.error ? known : undefined}
+            onDirty={setDirty}
+            onSaved={tree.reload}
+          />
+        )}
+      </div>
+    </Screen>
+  );
+}
+
+interface EditorProps {
+  ws: string;
+  path: string;
+  canEdit: boolean;
+  /** The workspace's endpoints (endpointKey); undefined while they load. */
+  known?: ReadonlySet<string>;
+  onDirty(dirty: boolean): void;
+  onSaved(): void;
+}
+
+function PageEditor({ ws, path, canEdit, known, onDirty, onSaved }: EditorProps) {
+  /** The page as the hub has it: what the draft was made on. */
+  const [page, setPage] = useState<Guide>();
+  const [draft, setDraft] = useState("");
+  /** AC3: the version someone saved meanwhile. */
+  const [theirs, setTheirs] = useState<Guide>();
+  /** US-H7.7/AC3: the repository changed the same lines: its text and the user's. */
+  const [conflict, setConflict] = useState<GuideConflict>();
+  /** US-H7.7/AC4: the last save was committed but not pushed, with why. */
+  const [notPushed, setNotPushed] = useState<string>();
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  /** Another version of the file gets a new editor (its line ends may differ). */
+  const [shown, setShown] = useState(0);
+
+  const dirty = page !== undefined && draft !== page.text;
+  useLayoutEffect(() => onDirty(dirty), [dirty, onDirty]);
+  useLayoutEffect(() => () => onDirty(false), [onDirty]);
+
+  function show(g: Guide) {
+    setPage(g);
+    setDraft(g.text);
+    setTheirs(undefined);
+    setConflict(undefined);
+    setError(undefined);
+    setShown((n) => n + 1);
+  }
+
+  useEffect(() => {
+    let live = true;
+    getGuide(ws, path).then(
+      (g) => { if (live) show(g); },
+      (e: unknown) => { if (live) setError(messageOf(e)); },
+    );
+    return () => { live = false; };
+  }, [ws, path]);
+
+  /** AC3: the draft on the version it was made on, or (keep mine) on the one the editor was just told about. */
+  async function save(on: Guide) {
+    const text = draft;
+    setBusy(true);
+    setError(undefined);
+    setSaved(false);
+    try {
+      const done = await saveGuide(ws, path, text, on.version);
+      setPage({ ...on, text, title: done.title, version: done.version });
+      setTheirs(undefined);
+      setSaved(true);
+      setNotPushed(unpushed(done));
+      onSaved();
+    } catch (e) {
+      const clash = conflictOf(e);
+      if (clash) {
+        // US-H7.7/AC3: the hub now holds the repository's version: the resolved text is saved on it.
+        setConflict(clash);
+        if (clash.remote !== null && clash.version !== null) setPage({ ...on, text: clash.remote, version: clash.version });
+      } else if (e instanceof ApiError && e.status === 409) {
+        await getGuide(ws, path).then(setTheirs, (failed: unknown) => setError(messageOf(failed)));
+      } else {
+        setError(messageOf(e));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** US-H7.7/AC3: the resolved text was saved on the repository's version. */
+  function resolved(done: GuideSaved, saved: string) {
+    setPage((p) => p && { ...p, text: saved, title: done.title, version: done.version });
+    setDraft(saved);
+    setConflict(undefined);
+    setSaved(true);
+    setNotPushed(unpushed(done));
+    onSaved();
+  }
+
+  const text = useDeferredValue(draft);
+  const front = useMemo(() => parseFrontmatter(text), [text]);
+  // US-H7.3/AC5: a link in the preview opens its page in the editor.
+  const links = useGuideLinks(ws, path, text, known);
+  const plugins = useMemo<Options["remarkPlugins"]>(
+    () => (known ? [[guideMarkdown, { ws, endpoints: known, editor: canEdit, links, pageUrl: (p: string) => contentUrl(ws, p), page: path }]] : undefined),
+    [ws, known, canEdit, links, path],
+  );
+  // US-H7.4/AC5: a pasted or dropped file goes next to the page (API-GUIDE-ASSET-UPLOAD); the editor inserts its link.
+  const upload = useCallback(async (file: File): Promise<string | undefined> => {
+    setError(undefined);
+    try {
+      const { link } = await uploadGuideAsset(ws, path, file);
+      const label = (file.name.replace(/\.[^.]*$/, "") || "image").replace(/[[\]\\]/g, "");
+      return `${file.type.startsWith("image/") ? "!" : ""}[${label}](${link})`;
+    } catch (e) {
+      setError(messageOf(e));
+      return undefined;
+    }
+  }, [ws, path]);
+
+  if (!page) return error ? <p className="error" role="alert">{error}</p> : <p className="loading">Loading…</p>;
+  return (
+    <section className="page-editor" aria-label={page.title}>
+      <div className="inline">
+        <code>{page.path}.md</code>
+        {canEdit ? (
+          <button type="button" className="btn primary" disabled={busy || !dirty || theirs !== undefined || conflict !== undefined} onClick={() => void save(page)}>Save</button>
+        ) : <span className="pill">read-only</span>}
+        {dirty ? <span className="muted">Unsaved changes</span> : saved && <span className="ok" role="status">Saved.</span>}
+      </div>
+      {theirs && (
+        <div className="banner warn" role="alert">
+          Changed by {theirs.updatedBy?.name || theirs.updatedBy?.email || "someone"} since you opened it. Your changes are not saved yet.
+          <button type="button" className="btn small" disabled={busy} onClick={() => show(theirs)}>Reload theirs</button>
+          <button type="button" className="btn small danger" disabled={busy} onClick={() => void save(theirs)}>Keep mine</button>
+        </div>
+      )}
+      {conflict && <ConflictView ws={ws} path={path} conflict={conflict} onResolved={resolved} onDiscard={() => show(page)} />}
+      {notPushed && (
+        <p className="banner warn" role="status">
+          Saved in the hub but not pushed to the repository: {notPushed}. It is pushed on the next pull or save.
+        </p>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+      <FrontmatterPanel text={draft} readOnly={!canEdit} onChange={setDraft} />
+      <div className="page-panes">
+        <Suspense fallback={<p className="loading">Loading…</p>}>
+          <MarkdownEditor key={shown} value={draft} readOnly={!canEdit} onChange={setDraft} upload={canEdit ? upload : undefined} />
+        </Suspense>
+        <article className="doc" aria-label="Preview">
+          <h1>{front.keys.title ?? page.title}</h1>
+          {plugins && <Markdown text={text.slice(front.bodyStart)} remarkPlugins={plugins} components={components} />}
+        </article>
+      </div>
+    </section>
+  );
+}

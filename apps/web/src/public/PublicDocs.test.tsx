@@ -1,0 +1,137 @@
+// SCR-PUBLIC-DOCS through the app's routes against a mocked hub (fetch), signed out: a menu link and a search result open
+// their page, a guide's links and images use the URLs of API-PUBLIC-PAGE, and an anchor opens the page at its heading.
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../App";
+
+const SHOT = "/api/public/acme/asset/assets/shot.png?page=one";
+const ONE = {
+  kind: "guide", path: "one", title: "Page one", description: "", markdown: "", url: "/acme/one",
+  body: [
+    "See [the install steps](two.md#install), [the plan](../internal/plan.md) and [the notes][notes].",
+    "Call [List invoices](api:GET /invoices) or [Refund](api:POST /refunds).",
+    "![Shot](assets/shot.png)", "## Usage", "Use it.", "[notes]: ../internal/notes.md",
+  ].join("\n\n") + "\n",
+  links: { "two.md#install": "/acme/two#install", "assets/shot.png": SHOT, "api:GET /invoices": "/acme/api/billing/GET/invoices" },
+};
+const TWO = {
+  kind: "guide", path: "two", title: "Page two", description: "", markdown: "", url: "/acme/two",
+  body: "Hello.\n\n## Install\n\nPick one.\n\n### With npm\n\nRun it.\n", links: {},
+};
+const TREE = {
+  site: "acme", apis: [], brand: null, pages: { one: "/acme/one", two: "/acme/two" },
+  guides: [{ kind: "page", path: "one", title: "Page one" }, { kind: "page", path: "two", title: "Page two" }],
+};
+const HIT = { id: "h1", kind: "guide", title: "With npm", snippet: "Run it.", breadcrumb: "Page two", url: "/acme/two#install-with-npm" };
+
+const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+async function hub(input: RequestInfo | URL): Promise<Response> {
+  const { pathname, searchParams } = new URL(String(input), "http://hub.test");
+  if (pathname === "/api/public/acme") return reply(200, TREE);
+  if (pathname === "/api/public/acme/search") return reply(200, { total: 1, groups: [{ kind: "guide", label: "Guides", count: 1, hits: [HIT] }] });
+  if (pathname === "/api/public/acme/page") {
+    // `old` is an old URL of page two: the hub's 301 is followed by fetch, so the answer is the page itself.
+    const page = { one: ONE, two: TWO, old: TWO }[searchParams.get("path") ?? ""];
+    return page ? reply(200, page) : reply(404, { error: "no guide" });
+  }
+  return reply(pathname === "/api/auth/me" ? 401 : 404, { error: `no mock for ${pathname}` });
+}
+
+let at: string;
+let scrolled: string[];
+const scrollIntoView = Element.prototype.scrollIntoView;
+
+function Where() {
+  const { pathname, hash } = useLocation();
+  at = `${pathname}${hash}`;
+  return null;
+}
+const open = (url: string) => render(<MemoryRouter initialEntries={[url]}><Where /><App /></MemoryRouter>);
+const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
+
+beforeEach(() => {
+  scrolled = [];
+  vi.stubGlobal("fetch", vi.fn(hub));
+  vi.stubGlobal("scrollTo", vi.fn());
+  Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.id); };
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  Element.prototype.scrollIntoView = scrollIntoView;
+});
+
+describe("SCR-PUBLIC-DOCS navigation", () => {
+  it("a menu link opens its page and stays there", async () => {
+    const user = userEvent.setup();
+    open("/acme/one");
+    await heading("Page one");
+    await user.click(await within(screen.getByRole("navigation", { name: "Public docs" })).findByRole("link", { name: "Page two" }));
+    await heading("Page two");
+    expect(at).toBe("/acme/two");
+  });
+
+  it("a search result opens its page at the heading, also when that page is the one shown", async () => {
+    const user = userEvent.setup();
+    open("/acme/one");
+    await heading("Page one");
+    for (let i = 0; i < 2; i++) {
+      const box = screen.getByRole("searchbox", { name: "Search these docs" });
+      await user.clear(box);
+      await user.type(box, "npm{Enter}");
+      const results = await screen.findByRole("region", { name: "Search results" });
+      await user.click(within(results).getByRole("link", { name: "With npm" }));
+      await heading("Page two");
+      expect(at).toBe("/acme/two#install-with-npm");
+      await waitFor(() => expect(scrolled.at(-1)).toBe("install-with-npm"));
+      scrolled = [];
+    }
+  });
+
+  it("an old URL moves to the page's own one and keeps the anchor", async () => {
+    open("/acme/old#install");
+    await heading("Page two");
+    await waitFor(() => expect(at).toBe("/acme/two#install"));
+    await waitFor(() => expect(scrolled).toContain("install"));
+  });
+});
+
+describe("SCR-PUBLIC-DOCS guide body", () => {
+  it("a link to a private page is plain text, and an api: link opens a public endpoint only", async () => {
+    open("/acme/one");
+    await heading("Page one");
+    for (const label of ["the plan", "the notes", "Refund"]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: label })).toBeNull();
+    }
+    expect(screen.getByRole("link", { name: "List invoices" })).toHaveAttribute("href", "/acme/api/billing/GET/invoices");
+  });
+
+  it("On this page lists the headings of the page shown", async () => {
+    const user = userEvent.setup();
+    open("/acme/one");
+    await heading("Page one");
+    const outline = () => within(screen.getByRole("navigation", { name: "On this page" }));
+    expect(outline().getByRole("link", { name: "Usage" })).toHaveAttribute("href", "#usage");
+    await user.click(screen.getByRole("link", { name: "the install steps" }));
+    await heading("Page two");
+    expect(outline().getByRole("link", { name: "With npm" })).toHaveAttribute("href", "#install-with-npm");
+    expect(outline().queryByRole("link", { name: "Usage" })).toBeNull();
+  });
+
+  it("links, images and headings work signed out", async () => {
+    const user = userEvent.setup();
+    open("/acme/one");
+    await heading("Page one");
+    expect(screen.getByRole("img", { name: "Shot" })).toHaveAttribute("src", SHOT);
+    expect(screen.getByRole("heading", { name: "Usage" })).toHaveAttribute("id", "usage");
+    const link = screen.getByRole("link", { name: "the install steps" });
+    expect(link).toHaveAttribute("href", "/acme/two#install");
+    await user.click(link);
+    await heading("Page two");
+    expect(at).toBe("/acme/two#install");
+    await waitFor(() => expect(scrolled).toContain("install"));
+  });
+});

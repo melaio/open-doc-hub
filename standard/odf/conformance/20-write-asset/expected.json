@@ -1,0 +1,50 @@
+{
+  "odf": 1,
+  "children": [
+    {
+      "kind": "folder", "path": "guides", "slug": "guides", "title": "Guides", "order": null,
+      "children": [
+        { "kind": "page", "path": "guides/use.md", "slug": "use", "title": "Use", "order": null }
+      ]
+    },
+    { "kind": "page", "path": "top.md", "slug": "top", "title": "Top", "order": null }
+  ],
+  "edits": [
+    {
+      "op": "new-asset", "page": "guides/use.md", "name": "diagram.svg", "content": "<svg id=\"1\"/>\n",
+      "expect": { "path": "guides/assets/diagram.svg", "link": "assets/diagram.svg", "files": { "guides/assets/diagram.svg": "<svg id=\"1\"/>\n" } }
+    },
+    {
+      "op": "new-asset", "page": "guides/use.md", "name": "logo.svg", "content": "<svg id=\"2\"/>\n",
+      "expect": { "path": "guides/assets/logo-2.svg", "link": "assets/logo-2.svg", "files": { "guides/assets/logo-2.svg": "<svg id=\"2\"/>\n" } }
+    },
+    {
+      "op": "new-asset", "page": "guides/use.md", "name": "logo.svg", "content": "<svg id=\"3\"/>\n",
+      "expect": { "path": "guides/assets/logo-3.svg", "link": "assets/logo-3.svg", "files": { "guides/assets/logo-3.svg": "<svg id=\"3\"/>\n" } }
+    },
+    {
+      "op": "new-asset", "page": "guides/use.md", "name": "my chart.svg", "content": "<svg id=\"4\"/>\n",
+      "expect": { "path": "guides/assets/my chart.svg", "link": "assets/my%20chart.svg", "files": { "guides/assets/my chart.svg": "<svg id=\"4\"/>\n" } }
+    },
+    {
+      "op": "new-asset", "page": "guides/use.md", "name": "../../..photo.svg", "content": "<svg id=\"5\"/>\n",
+      "expect": { "path": "guides/assets/photo.svg", "link": "assets/photo.svg", "files": { "guides/assets/photo.svg": "<svg id=\"5\"/>\n" } }
+    },
+    {
+      "op": "new-asset", "page": "top.md", "name": "diagram.svg", "content": "<svg id=\"6\"/>\n",
+      "expect": { "path": "assets/diagram.svg", "link": "assets/diagram.svg", "files": { "assets/diagram.svg": "<svg id=\"6\"/>\n" } }
+    }
+  ],
+  "after": {
+    "odf": 1,
+    "children": [
+      {
+        "kind": "folder", "path": "guides", "slug": "guides", "title": "Guides", "order": null,
+        "children": [
+          { "kind": "page", "path": "guides/use.md", "slug": "use", "title": "Use", "order": null }
+        ]
+      },
+      { "kind": "page", "path": "top.md", "slug": "top", "title": "Top", "order": null }
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "format": "melaio.notebook",
+  "version": 1,
+  "kind": "flow",
+  "name": "Echo twice",
+  "cells": [
+    {
+      "kind": "markdown",
+      "text": "# Echo twice\n\nRuns the GET, then the POST, in one flow. Each request is a notebook of its own: `example-get.json` and `example-post.json`.\n"
+    },
+    {
+      "kind": "beepost",
+      "variant": "flow",
+      "data": {
+        "nodes": [
+          { "id": "n1", "type": "request", "name": "get", "ref": "repo:example-get.json", "x": 40, "y": 60 },
+          { "id": "n2", "type": "request", "name": "post", "ref": "repo:example-post.json", "x": 360, "y": 60 }
+        ],
+        "edges": [{ "from": "n1", "to": "n2" }]
+      }
+    }
+  ]
+}

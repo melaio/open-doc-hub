@@ -1,0 +1,27 @@
+{
+  "format": "melaio.notebook",
+  "version": 1,
+  "kind": "request",
+  "name": "Get a user",
+  "cells": [
+    {
+      "kind": "markdown",
+      "text": "# Get a user\n\n`GET {{baseUrl}}/users/1`\n\n```response 200 OK\nContent-Type: application/json\n\n{\"id\": 1}\n```\n"
+    },
+    {
+      "kind": "beepost",
+      "variant": "request",
+      "data": {
+        "method": "GET",
+        "url": "{{baseUrl}}/users/1",
+        "headers": [],
+        "body": { "mode": "none", "text": "", "form": [] },
+        "auth": { "type": "inherit" }
+      }
+    },
+    {
+      "kind": "markdown",
+      "text": "## Notes\n\nKeep the id small.\n"
+    }
+  ]
+}

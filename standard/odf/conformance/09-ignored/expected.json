@@ -1,0 +1,16 @@
+{
+  "odf": 1,
+  "children": [
+    { "kind": "page", "path": "guide.md", "slug": "guide", "title": "Guide", "order": null },
+    {
+      "kind": "folder", "path": "guides", "slug": "guides", "title": "Guides", "order": null,
+      "children": [
+        { "kind": "page", "path": "guides/page.md", "slug": "page", "title": "Page", "order": null }
+      ]
+    }
+  ],
+  "symlinks": [
+    { "path": "outside", "to": ".." },
+    { "path": "guides/loop", "to": ".." }
+  ]
+}

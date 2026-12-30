@@ -1,0 +1,16 @@
+{
+  "format": "melaio.notebook",
+  "version": 1,
+  "kind": "flow",
+  "cells": [
+    {
+      "kind": "beepost",
+      "variant": "flow",
+      "data": {
+        "nodes": [{ "id": "n1", "type": "script", "name": "setup", "x": 40, "y": 60, "script": "bee.env.set(\"ready\", \"yes\");" }],
+        "edges": []
+      }
+    }
+  ],
+  "name": "Name last"
+}

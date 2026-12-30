@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "odf.schema.json",
+  "title": "ODF manifest",
+  "description": "The optional odf.json of an Open Docs Folder, version 1 (rules 1.7 to 1.9). Keys not listed here are allowed: a reader ignores them and a writer keeps them.",
+  "type": "object",
+  "required": ["odf"],
+  "properties": {
+    "odf": {
+      "description": "The version of the standard.",
+      "type": "integer",
+      "const": 1
+    },
+    "title": {
+      "description": "The root's title.",
+      "type": "string"
+    },
+    "root": {
+      "description": "The sub-folder that holds the docs: a relative path with no `..` segment. Default: the opened folder.",
+      "type": "string",
+      "not": { "pattern": "^/|(^|/)\\.\\.(/|$)" }
+    },
+    "ignore": {
+      "description": "Globs of entries to ignore (rule 1.8).",
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    }
+  }
+}

@@ -1,0 +1,361 @@
+{
+  "bare.json": {
+    "format": "melaio.notebook",
+    "version": 1,
+    "kind": "request",
+    "name": "Bare",
+    "cells": [
+      {
+        "kind": "beepost",
+        "variant": "request",
+        "data": {
+          "method": "GET",
+          "url": "https://example.com"
+        }
+      }
+    ]
+  },
+  "cases.json": {
+    "format": "melaio.notebook",
+    "version": 1,
+    "kind": "request",
+    "name": "Get a user",
+    "cells": [
+      {
+        "kind": "markdown",
+        "text": "# Get a user\n\n`GET {{baseUrl}}/users/1`\n\n```response 200 OK\nContent-Type: application/json\n\n{\"id\": 1}\n```\n"
+      },
+      {
+        "kind": "beepost",
+        "variant": "request",
+        "data": {
+          "method": "GET",
+          "url": "{{baseUrl}}/users/1",
+          "headers": [],
+          "body": {
+            "mode": "none",
+            "text": "",
+            "form": []
+          },
+          "auth": {
+            "type": "inherit"
+          }
+        }
+      },
+      {
+        "kind": "markdown",
+        "text": "## Notes\n\nKeep the id small.\n"
+      }
+    ]
+  },
+  "env/example.json": {
+    "format": "melaio.notebook",
+    "version": 1,
+    "kind": "env",
+    "name": "httpbin",
+    "cells": [
+      {
+        "kind": "markdown",
+        "text": "# httpbin\n\nBase URL for the example requests, with two profiles. Both answer `GET /get` and `POST /post`, so switching the profile switches the host.\n"
+      },
+      {
+        "kind": "beepost",
+        "variant": "env",
+        "data": {
+          "vars": [
+            {
+              "key": "baseUrl",
+              "value": "https://httpbin.org"
+            }
+          ],
+          "profiles": [
+            {
+              "id": "httpbin",
+              "name": "httpbin",
+              "vars": [
+                {
+                  "key": "baseUrl",
+                  "value": "https://httpbin.org"
+                }
+              ]
+            },
+            {
+              "id": "echo",
+              "name": "Postman Echo",
+              "vars": [
+                {
+                  "key": "baseUrl",
+                  "value": "https://postman-echo.com"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "env/staging.json": {
+    "format": "melaio.notebook",
+    "version": 1,
+    "kind": "env",
+    "name": "Staging",
+    "cells": [
+      {
+        "kind": "markdown",
+        "text": "# Staging\n\nThe staging API, with an admin and a user account. Secret values are set here as the hub holds them before writing the file.\n"
+      },
+      {
+        "kind": "beepost",
+        "variant": "env",
+        "data": {
+          "vars": [
+            {
+              "key": "baseUrl",
+              "value": "https://staging.example.com"
+            },
+            {
+              "key": "apiKey",
+              "value": "sk-staging-123",
+              "secret": true
+            },
+            {
+              "key": "region",
+              "value": "eu",
+              "off": true
+            }
+          ],
+          "vault": "staging",
+          "production": false,
+          "profiles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "login": "login-admin",
+              "vars": [
+                {
+                  "key": "username",
+                  "value": "admin"
+                },
+                {
+                  "key": "password",
+                  "value": "hunter2",
+                  "secret": true
+                }
+              ]
+            },
+            {
+              "id": "user",
+              "name": "User",
+              "vars": [
+                {
+                  "key": "username",
+                  "value": "user"
+                },
+                {
+                  "key": "password",
+                  "value": "pa55"
+                },
+                {
+                  "key": "apiKey",
+                  "value": "sk-user-456"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "escaped.json": {
+    "format": "melaio.notebook",
+    "version": 1,
+    "kind": "request",
+    "name": "Café menu",
+    "cells": [
+      {
+        "kind": "markdown",
+        "text": "# Café menu\n\nSee <https://example.com/menu>.\n"
+      },
+      {
+        "kind": "beepost",
+        "variant": "request",
+        "data": {
+          "method": "GET",
+          "url": "https://example.com/menu"
+        }
+      }
+    ]
+  },
+  "example-get.json": {
+    "format": "melaio.notebook",
+    "version": 1,
+    "kind": "request",
+    "name": "Echo a GET",
+    "cells": [
+      {
+        "kind": "markdown",
+        "text": "# Echo a GET\n\n`GET {{baseUrl}}/get` — httpbin echoes the query back.\n\n- Environment: `env/example.json` (profiles httpbin and Postman Echo)\n- Test: status is 200 and `args.who` is `melaio`\n"
+      },
+      {
+        "kind": "beepost",
+        "variant": "request",
+        "data": {
+          "method": "GET",
+          "url": "{{baseUrl}}/get",
+          "params": [
+            {
+              "key": "who",
+              "value": "melaio"
+            }
+          ],
+          "headers": [
+            {
+              "key": "Accept",
+              "value": "application/json"
+            }
+          ],
+          "body": {
+            "mode": "none",
+            "text": "",
+            "form": []
+          },
+          "auth": {
+            "type": "none"
+          },
+          "pre": ""
+        }
+      },
+      {
+        "kind": "test",
+        "text": "bee.test(\"status is 200\", () => bee.expect(bee.response.status).toBe(200));\nbee.test(\"it echoes the query\", () => bee.expect(bee.response.json().args.who).toBe(\"melaio\"));\n"
+      }
+    ]
+  },
+  "example-post.json": {
+    "format": "melaio.notebook",
+    "version": 1,
+    "kind": "request",
+    "name": "Echo a POST",
+    "cells": [
+      {
+        "kind": "markdown",
+        "text": "# Echo a POST\n\n`POST {{baseUrl}}/post` with a JSON body; httpbin echoes it back.\n"
+      },
+      {
+        "kind": "beepost",
+        "variant": "request",
+        "data": {
+          "method": "POST",
+          "url": "{{baseUrl}}/post",
+          "params": [],
+          "headers": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": {
+            "mode": "json",
+            "text": "{\n  \"from\": \"melaio\"\n}",
+            "form": []
+          },
+          "auth": {
+            "type": "none"
+          },
+          "pre": ""
+        }
+      },
+      {
+        "kind": "test",
+        "text": "bee.test(\"status is 200\", () => bee.expect(bee.response.status).toBe(200));\nbee.test(\"it echoes the body\", () => bee.expect(bee.response.json().json.from).toBe(\"melaio\"));\n"
+      }
+    ]
+  },
+  "example.json": {
+    "format": "melaio.notebook",
+    "version": 1,
+    "kind": "flow",
+    "name": "Echo twice",
+    "cells": [
+      {
+        "kind": "markdown",
+        "text": "# Echo twice\n\nRuns the GET, then the POST, in one flow. Each request is a notebook of its own: `example-get.json` and `example-post.json`.\n"
+      },
+      {
+        "kind": "beepost",
+        "variant": "flow",
+        "data": {
+          "nodes": [
+            {
+              "id": "n1",
+              "type": "request",
+              "name": "get",
+              "ref": "repo:example-get.json",
+              "x": 40,
+              "y": 60
+            },
+            {
+              "id": "n2",
+              "type": "request",
+              "name": "post",
+              "ref": "repo:example-post.json",
+              "x": 360,
+              "y": 60
+            }
+          ],
+          "edges": [
+            {
+              "from": "n1",
+              "to": "n2"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "late-name.json": {
+    "format": "melaio.notebook",
+    "version": 1,
+    "kind": "flow",
+    "name": "Name last",
+    "cells": [
+      {
+        "kind": "beepost",
+        "variant": "flow",
+        "data": {
+          "nodes": [
+            {
+              "id": "n1",
+              "type": "script",
+              "name": "setup",
+              "x": 40,
+              "y": 60,
+              "script": "bee.env.set(\"ready\", \"yes\");"
+            }
+          ],
+          "edges": []
+        }
+      }
+    ]
+  },
+  "meta-data.json": {
+    "format": "melaio.notebook",
+    "version": 1,
+    "kind": "request",
+    "name": "With meta",
+    "cells": [
+      {
+        "kind": "markdown",
+        "text": "# With meta\n\nA key Melaio doesn't read, holding a `data` object before the cell's own.\n"
+      },
+      {
+        "kind": "beepost",
+        "variant": "request",
+        "data": {
+          "method": "DELETE",
+          "url": "{{baseUrl}}/users/1"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,2 @@
+# The fixtures' bytes matter (CRLF, byte order marks): git never converts their line ends.
+* -text

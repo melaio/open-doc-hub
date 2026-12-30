@@ -1,0 +1,4 @@
+---
+hidden: true
+---
+# Hidden note

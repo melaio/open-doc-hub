@@ -1,0 +1,29 @@
+{
+  "format": "melaio.notebook",
+  "version": 1,
+  "kind": "env",
+  "name": "Staging",
+  "cells": [
+    {
+      "kind": "markdown",
+      "text": "# Staging\n\nThe staging API, with an admin and a user account. Secret values are set here as the hub holds them before writing the file.\n"
+    },
+    {
+      "kind": "beepost",
+      "variant": "env",
+      "data": {
+        "vars": [
+          { "key": "baseUrl", "value": "https://staging.example.com" },
+          { "key": "apiKey", "value": "sk-staging-123", "secret": true },
+          { "key": "region", "value": "eu", "off": true }
+        ],
+        "vault": "staging",
+        "production": false,
+        "profiles": [
+          { "id": "admin", "name": "Admin", "login": "login-admin", "vars": [{ "key": "username", "value": "admin" }, { "key": "password", "value": "hunter2", "secret": true }] },
+          { "id": "user", "name": "User", "vars": [{ "key": "username", "value": "user" }, { "key": "password", "value": "pa55" }, { "key": "apiKey", "value": "sk-user-456" }] }
+        ]
+      }
+    }
+  ]
+}

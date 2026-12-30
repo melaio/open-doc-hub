@@ -1,0 +1,21 @@
+{
+  "odf": 1,
+  "children": [
+    { "kind": "page", "path": "zero.md", "slug": "zero", "title": "Zero", "order": -1 },
+    { "kind": "page", "path": "first.md", "slug": "first", "title": "First", "order": 5 },
+    { "kind": "page", "path": "01-intro.md", "slug": "intro", "title": "Intro", "order": null },
+    { "kind": "page", "path": "2_setup.md", "slug": "setup", "title": "Setup", "order": null },
+    { "kind": "page", "path": "003-tips.md", "slug": "tips", "title": "Tips", "order": null },
+    {
+      "kind": "folder", "path": "04-more", "slug": "more", "title": "More", "order": null,
+      "children": [
+        { "kind": "page", "path": "04-more/page.md", "slug": "page", "title": "Page", "order": null }
+      ]
+    },
+    { "kind": "page", "path": "10 usage.md", "slug": "usage", "title": "Usage", "order": null },
+    { "kind": "page", "path": "01.md", "slug": "01", "title": "01", "order": null },
+    { "kind": "page", "path": "2024-report.md", "slug": "2024-report", "title": "2024 report", "order": null },
+    { "kind": "page", "path": "step-2.md", "slug": "step-2", "title": "Step 2", "order": null },
+    { "kind": "page", "path": "step-10.md", "slug": "step-10", "title": "Step 10", "order": null }
+  ]
+}

@@ -1,0 +1,14 @@
+# US-H1.8: the build context holds the sources only (the image builds its own node_modules and dist).
+**/node_modules
+**/dist
+**/test-results
+**/playwright-report
+**/coverage
+.git
+.github
+.melaio
+.env
+.env.*
+data
+specs
+design

@@ -1,0 +1,1 @@
+{"format":"melaio.notebook","version":1,"kind":"request","name":"Bare","cells":[{"kind":"beepost","variant":"request","data":{"method":"GET","url":"https://example.com"}}]}

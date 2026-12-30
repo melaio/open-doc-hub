@@ -1,0 +1,29 @@
+{
+  "odf": 1,
+  "children": [
+    { "kind": "page", "path": "01-setup.md", "slug": "setup", "title": "One", "order": null },
+    { "kind": "page", "path": "02-setup.md", "slug": "setup-2", "title": "Two", "order": null },
+    {
+      "kind": "folder", "path": "draft", "slug": "draft", "title": "Draft", "order": null,
+      "children": [
+        { "kind": "page", "path": "draft/02-note.md", "slug": "note-2", "title": "Shown note", "order": null }
+      ]
+    },
+    {
+      "kind": "folder", "path": "explicit", "slug": "explicit", "title": "Explicit", "order": null,
+      "children": [
+        { "kind": "page", "path": "explicit/a.md", "slug": "a-2", "title": "A", "order": null },
+        { "kind": "page", "path": "explicit/b.md", "slug": "a", "title": "B", "order": null }
+      ]
+    },
+    {
+      "kind": "folder", "path": "gap", "slug": "gap", "title": "Gap", "order": null,
+      "children": [
+        { "kind": "page", "path": "gap/A!.md", "slug": "a", "title": "First", "order": null },
+        { "kind": "page", "path": "gap/a-2.md", "slug": "a-2", "title": "Second", "order": null },
+        { "kind": "page", "path": "gap/a.md", "slug": "a-3", "title": "Third", "order": null }
+      ]
+    },
+    { "kind": "page", "path": "Setup.md", "slug": "setup-3", "title": "Three", "order": null }
+  ]
+}

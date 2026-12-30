@@ -1,0 +1,23 @@
+{
+  "format": "melaio.notebook",
+  "version": 1,
+  "kind": "env",
+  "name": "httpbin",
+  "cells": [
+    {
+      "kind": "markdown",
+      "text": "# httpbin\n\nBase URL for the example requests, with two profiles. Both answer `GET /get` and `POST /post`, so switching the profile switches the host.\n"
+    },
+    {
+      "kind": "beepost",
+      "variant": "env",
+      "data": {
+        "vars": [{ "key": "baseUrl", "value": "https://httpbin.org" }],
+        "profiles": [
+          { "id": "httpbin", "name": "httpbin", "vars": [{ "key": "baseUrl", "value": "https://httpbin.org" }] },
+          { "id": "echo", "name": "Postman Echo", "vars": [{ "key": "baseUrl", "value": "https://postman-echo.com" }] }
+        ]
+      }
+    }
+  ]
+}

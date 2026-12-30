@@ -1,0 +1,13 @@
+{
+  "odf": 1,
+  "children": [
+    { "kind": "page", "path": "fenced.md", "slug": "fenced", "title": "After the fence", "order": null },
+    { "kind": "page", "path": "getting_started.md", "slug": "getting-started", "title": "Getting started", "order": null },
+    { "kind": "page", "path": "heading-link.md", "slug": "heading-link", "title": "Read the API guide now", "order": null },
+    { "kind": "page", "path": "empty-heading.md", "slug": "empty-heading", "title": "Second heading", "order": null },
+    { "kind": "page", "path": "frontmatter.md", "slug": "frontmatter", "title": "Title from frontmatter", "order": null },
+    { "kind": "page", "path": "heading.md", "slug": "heading", "title": "Title from the heading", "order": null },
+    { "kind": "page", "path": "UPPER.MD", "slug": "upper", "title": "Upper-case extension", "order": null },
+    { "kind": "page", "path": "crlf.md", "slug": "crlf", "title": "Windows file", "order": null }
+  ]
+}

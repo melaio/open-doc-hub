@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "frontmatter.schema.json",
+  "title": "ODF frontmatter",
+  "description": "The YAML frontmatter of a page, version 1 (rules 2.2 to 2.5), as a writer should write it. A reader is more lenient: it never refuses a page for a value this schema rejects (rule 2.3). Keys not listed here belong to a tool and are allowed.",
+  "type": "object",
+  "properties": {
+    "title": {
+      "description": "The page's title.",
+      "type": "string",
+      "minLength": 1
+    },
+    "order": {
+      "description": "The place among its siblings, ascending.",
+      "type": "number"
+    },
+    "slug": {
+      "description": "The text the page's slug is made from (rule 5.2).",
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "description": "A one-line summary, plain text.",
+      "type": "string"
+    },
+    "tags": {
+      "description": "Labels.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "hidden": {
+      "description": "`true` keeps the page out of the tree.",
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

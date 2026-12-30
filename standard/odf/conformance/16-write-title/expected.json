@@ -1,0 +1,52 @@
+{
+  "odf": 1,
+  "children": [
+    { "kind": "page", "path": "plain.md", "slug": "plain", "title": "Old title", "order": 3 },
+    { "kind": "page", "path": "broken.md", "slug": "broken", "title": "Broken", "order": null },
+    { "kind": "page", "path": "bare.md", "slug": "bare", "title": "Heading stays", "order": null },
+    { "kind": "page", "path": "no-title.md", "slug": "no-title", "title": "No title", "order": null },
+    { "kind": "page", "path": "kept.md", "slug": "kept", "title": "Old kept", "order": null },
+    { "kind": "page", "path": "windows.md", "slug": "windows", "title": "Old windows", "order": null }
+  ],
+  "edits": [
+    {
+      "op": "set", "at": "plain.md", "set": { "title": "New title" },
+      "expect": { "files": { "plain.md": "---\ntitle: New title\norder: 3\n---\n# Heading\n\nTwo spaces end this line:  \nand it stays so.\n" } }
+    },
+    {
+      "op": "set", "at": "kept.md", "set": { "title": "New kept" },
+      "expect": { "files": { "kept.md": "---\n# Owned by the docs team\nx-owner:   ops   # on call\ntitle: New kept # shown in the menu\ntags: [ a,b ]\naudience:\n    - team\n---\nText.\n" } }
+    },
+    {
+      "op": "set", "at": "no-title.md", "set": { "title": "Titled" },
+      "expect": { "files": { "no-title.md": "---\ndescription: Stays first\ntitle: Titled\n---\nText.\n" } }
+    },
+    {
+      "op": "set", "at": "bare.md", "set": {},
+      "expect": { "files": {} }
+    },
+    {
+      "op": "set", "at": "bare.md", "set": { "title": "New bare" },
+      "expect": { "files": { "bare.md": "---\ntitle: New bare\n---\n# Heading stays\n" } }
+    },
+    {
+      "op": "set", "at": "windows.md", "set": { "title": "New windows" },
+      "expect": { "files": { "windows.md": "\ufeff---\r\ntitle: New windows\r\nx-owner: ops\r\n---\r\nText.\r\n" } }
+    },
+    {
+      "op": "set", "at": "broken.md", "set": { "title": "Not written" },
+      "expect": { "refused": true }
+    }
+  ],
+  "after": {
+    "odf": 1,
+    "children": [
+      { "kind": "page", "path": "plain.md", "slug": "plain", "title": "New title", "order": 3 },
+      { "kind": "page", "path": "broken.md", "slug": "broken", "title": "Broken", "order": null },
+      { "kind": "page", "path": "bare.md", "slug": "bare", "title": "New bare", "order": null },
+      { "kind": "page", "path": "kept.md", "slug": "kept", "title": "New kept", "order": null },
+      { "kind": "page", "path": "windows.md", "slug": "windows", "title": "New windows", "order": null },
+      { "kind": "page", "path": "no-title.md", "slug": "no-title", "title": "Titled", "order": null }
+    ]
+  }
+}

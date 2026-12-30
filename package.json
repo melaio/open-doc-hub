@@ -1,0 +1,16 @@
+{
+  "name": "beepost-hub",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "dev:ui": "bash scripts/dev.sh ui",
+    "hub:build": "bash scripts/dev.sh build",
+    "hub:restart": "bash scripts/dev.sh restart",
+    "hub:seed": "bash scripts/dev.sh seed",
+    "hub:fresh": "bash scripts/dev.sh fresh"
+  }
+}

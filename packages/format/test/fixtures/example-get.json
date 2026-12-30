@@ -1,0 +1,29 @@
+{
+  "format": "melaio.notebook",
+  "version": 1,
+  "kind": "request",
+  "name": "Echo a GET",
+  "cells": [
+    {
+      "kind": "markdown",
+      "text": "# Echo a GET\n\n`GET {{baseUrl}}/get` — httpbin echoes the query back.\n\n- Environment: `env/example.json` (profiles httpbin and Postman Echo)\n- Test: status is 200 and `args.who` is `melaio`\n"
+    },
+    {
+      "kind": "beepost",
+      "variant": "request",
+      "data": {
+        "method": "GET",
+        "url": "{{baseUrl}}/get",
+        "params": [{ "key": "who", "value": "melaio" }],
+        "headers": [{ "key": "Accept", "value": "application/json" }],
+        "body": { "mode": "none", "text": "", "form": [] },
+        "auth": { "type": "none" },
+        "pre": ""
+      }
+    },
+    {
+      "kind": "test",
+      "text": "bee.test(\"status is 200\", () => bee.expect(bee.response.status).toBe(200));\nbee.test(\"it echoes the query\", () => bee.expect(bee.response.json().args.who).toBe(\"melaio\"));\n"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "odf": 1,
+  "title": "Product docs",
+  "root": "docs",
+  "ignore": ["drafts", "*.tmp.md", "internal/**/secret-?.md"],
+  "x-tool": { "theme": "dark" }
+}

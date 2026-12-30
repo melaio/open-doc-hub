@@ -1,0 +1,72 @@
+{
+  "odf": 1,
+  "children": [
+    {
+      "kind": "folder", "path": "legacy", "slug": "legacy", "title": "Old name", "order": 2,
+      "children": [
+        { "kind": "page", "path": "legacy/page.md", "slug": "page", "title": "Page", "order": null }
+      ]
+    },
+    {
+      "kind": "folder", "path": "guides", "slug": "guides", "title": "Guides", "order": null,
+      "children": [
+        { "kind": "page", "path": "guides/start.md", "slug": "start", "title": "Start", "order": null }
+      ]
+    },
+    {
+      "kind": "folder", "path": "reference", "slug": "reference", "title": "Reference", "order": null,
+      "children": [
+        { "kind": "page", "path": "reference/a.md", "slug": "a", "title": "A", "order": null }
+      ]
+    }
+  ],
+  "edits": [
+    {
+      "op": "new-folder", "in": "", "title": "Guides",
+      "expect": { "path": "guides-2", "files": { "guides-2/index.md": "---\ntitle: Guides\n---\n" } }
+    },
+    {
+      "op": "new-folder", "in": "guides", "title": "Cài đặt",
+      "expect": { "path": "guides/cai-dat", "files": { "guides/cai-dat/index.md": "---\ntitle: Cài đặt\n---\n" } }
+    },
+    {
+      "op": "set", "at": "legacy", "set": { "title": "New name" },
+      "expect": { "files": { "legacy/index.md": "---\ntitle: New name\norder: 2\n---\n" } }
+    },
+    {
+      "op": "set", "at": "reference", "set": { "order": 1 },
+      "expect": { "files": { "reference/index.md": "---\norder: 1\n---\n" } }
+    }
+  ],
+  "after": {
+    "odf": 1,
+    "children": [
+      {
+        "kind": "folder", "path": "reference", "slug": "reference", "title": "Reference", "order": 1, "page": "reference/index.md",
+        "children": [
+          { "kind": "page", "path": "reference/a.md", "slug": "a", "title": "A", "order": null }
+        ]
+      },
+      {
+        "kind": "folder", "path": "legacy", "slug": "legacy", "title": "New name", "order": 2, "page": "legacy/index.md",
+        "children": [
+          { "kind": "page", "path": "legacy/page.md", "slug": "page", "title": "Page", "order": null }
+        ]
+      },
+      {
+        "kind": "folder", "path": "guides", "slug": "guides", "title": "Guides", "order": null,
+        "children": [
+          {
+            "kind": "folder", "path": "guides/cai-dat", "slug": "cai-dat", "title": "Cài đặt", "order": null, "page": "guides/cai-dat/index.md",
+            "children": []
+          },
+          { "kind": "page", "path": "guides/start.md", "slug": "start", "title": "Start", "order": null }
+        ]
+      },
+      {
+        "kind": "folder", "path": "guides-2", "slug": "guides-2", "title": "Guides", "order": null, "page": "guides-2/index.md",
+        "children": []
+      }
+    ]
+  }
+}

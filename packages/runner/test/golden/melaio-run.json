@@ -1,0 +1,444 @@
+{
+  "request: variables, params, headers, a JSON body with comments": [
+    {
+      "name": "Vars",
+      "state": "failed",
+      "error": "1 of 5 tests failed",
+      "status": 200,
+      "req": {
+        "method": "POST",
+        "url": "http://mock.test/users/ann?x=1&region=eu",
+        "headers": [
+          {
+            "name": "X-Api-Key",
+            "value": "sk-golden-123"
+          },
+          {
+            "name": "X-Trace",
+            "value": "t-ann"
+          },
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": "{\n  \n  \"name\": \"ann\",\n  \"tags\": [\"a\", \"b\"]\n}"
+      },
+      "secrets": [
+        "sk-golden-123",
+        "p4ss-word"
+      ],
+      "tests": [
+        {
+          "name": "status 200",
+          "ok": true
+        },
+        {
+          "name": "query",
+          "ok": true
+        },
+        {
+          "name": "json body",
+          "ok": true
+        },
+        {
+          "name": "key arrived",
+          "ok": true
+        },
+        {
+          "name": "fails on purpose",
+          "ok": false,
+          "error": "expected \"/users/ann\" to be \"/users/bob\""
+        }
+      ]
+    }
+  ],
+  "request: basic auth, a form body, pm tests": [
+    {
+      "name": "Form",
+      "state": "failed",
+      "error": "1 of 4 tests failed",
+      "status": 200,
+      "req": {
+        "method": "POST",
+        "url": "http://mock.test/form",
+        "headers": [
+          {
+            "name": "Authorization",
+            "value": "Basic YW5uOnA0c3Mtd29yZA=="
+          },
+          {
+            "name": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "body": "a=eu&b%20c=x%26y"
+      },
+      "secrets": [
+        "sk-golden-123",
+        "p4ss-word"
+      ],
+      "tests": [
+        {
+          "name": "form",
+          "ok": true
+        },
+        {
+          "name": "basic",
+          "ok": true
+        },
+        {
+          "name": "status",
+          "ok": true
+        },
+        {
+          "name": "wrong type",
+          "ok": false,
+          "error": "expected \"application/x-www-form-urlencoded\" to equal \"application/json\""
+        }
+      ]
+    }
+  ],
+  "request: a before-sending script and a bearer token": [
+    {
+      "name": "Pre",
+      "state": "ok",
+      "status": 200,
+      "req": {
+        "method": "GET",
+        "url": "http://mock.test/n/7",
+        "headers": [
+          {
+            "name": "Authorization",
+            "value": "Bearer sk-golden-123"
+          },
+          {
+            "name": "X-Trace",
+            "value": "pre-7"
+          }
+        ]
+      },
+      "secrets": [
+        "sk-golden-123",
+        "p4ss-word"
+      ],
+      "tests": [
+        {
+          "name": "n filled",
+          "ok": true
+        },
+        {
+          "name": "bearer",
+          "ok": true
+        },
+        {
+          "name": "trace",
+          "ok": true
+        }
+      ]
+    }
+  ],
+  "request: an undefined variable and a 404": [
+    {
+      "name": "Missing",
+      "state": "failed",
+      "error": "1 of 2 tests failed",
+      "missing": [
+        "nope"
+      ],
+      "status": 404,
+      "req": {
+        "method": "GET",
+        "url": "http://mock.test/status/404",
+        "headers": [
+          {
+            "name": "X-Missing",
+            "value": "{{nope}}"
+          }
+        ]
+      },
+      "secrets": [
+        "sk-golden-123",
+        "p4ss-word"
+      ],
+      "tests": [
+        {
+          "name": "404",
+          "ok": true
+        },
+        {
+          "name": "under 400",
+          "ok": false,
+          "error": "expected 404 to be less than 400"
+        }
+      ]
+    }
+  ],
+  "request: an API key in the query, a text body": [
+    {
+      "name": "Query",
+      "state": "ok",
+      "status": 200,
+      "req": {
+        "method": "POST",
+        "url": "http://mock.test/echo?api_key=sk-golden-123",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": "text/plain; charset=utf-8"
+          }
+        ],
+        "body": "hello ann"
+      },
+      "secrets": [
+        "sk-golden-123",
+        "p4ss-word"
+      ],
+      "tests": [
+        {
+          "name": "key in the query",
+          "ok": true
+        },
+        {
+          "name": "text",
+          "ok": true
+        },
+        {
+          "name": "body",
+          "ok": true
+        }
+      ]
+    }
+  ],
+  "flow: login, script, branch, wait, Run only if, step script, steps.<name>": [
+    {
+      "name": "login",
+      "state": "ok",
+      "status": 200,
+      "req": {
+        "method": "POST",
+        "url": "http://mock.test/login",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": "{\"user\": \"ann\"}"
+      },
+      "secrets": [
+        "sk-golden-123",
+        "p4ss-word"
+      ],
+      "tests": []
+    },
+    {
+      "name": "pick",
+      "state": "ok",
+      "tests": [
+        {
+          "name": "got a token",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "check",
+      "state": "ok",
+      "route": "many",
+      "tests": []
+    },
+    {
+      "name": "wait",
+      "state": "ok",
+      "tests": []
+    },
+    {
+      "name": "single",
+      "state": "skipped",
+      "error": "Not on the way the branch took",
+      "tests": []
+    },
+    {
+      "name": "skipme",
+      "state": "skipped",
+      "error": "Run only if is false — passed over: false",
+      "tests": []
+    },
+    {
+      "name": "list",
+      "state": "ok",
+      "status": 200,
+      "req": {
+        "method": "GET",
+        "url": "http://mock.test/items",
+        "headers": [
+          {
+            "name": "Authorization",
+            "value": "Bearer tok-ann"
+          }
+        ]
+      },
+      "secrets": [
+        "sk-golden-123",
+        "p4ss-word"
+      ],
+      "tests": [
+        {
+          "name": "two items",
+          "ok": true
+        },
+        {
+          "name": "signed in",
+          "ok": true
+        },
+        {
+          "name": "first is apple",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "sum",
+      "state": "ok",
+      "tests": [
+        {
+          "name": "sees the list",
+          "ok": true
+        },
+        {
+          "name": "token kept",
+          "ok": true
+        }
+      ]
+    }
+  ],
+  "flow: the branch's other way": [
+    {
+      "name": "login",
+      "state": "ok",
+      "status": 200,
+      "req": {
+        "method": "POST",
+        "url": "http://mock.test/login",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": "{\"user\": \"ann\"}"
+      },
+      "secrets": [
+        "sk-golden-123",
+        "p4ss-word"
+      ],
+      "tests": []
+    },
+    {
+      "name": "pick",
+      "state": "ok",
+      "tests": []
+    },
+    {
+      "name": "check",
+      "state": "ok",
+      "route": "one",
+      "tests": []
+    },
+    {
+      "name": "wait",
+      "state": "skipped",
+      "error": "Not on the way the branch took",
+      "tests": []
+    },
+    {
+      "name": "single",
+      "state": "ok",
+      "tests": []
+    },
+    {
+      "name": "skipme",
+      "state": "skipped",
+      "error": "Nothing before it succeeded",
+      "tests": []
+    },
+    {
+      "name": "list",
+      "state": "skipped",
+      "error": "Nothing before it succeeded",
+      "tests": []
+    },
+    {
+      "name": "sum",
+      "state": "skipped",
+      "error": "Nothing before it succeeded",
+      "tests": []
+    }
+  ],
+  "flow: a script step that throws": [
+    {
+      "name": "login",
+      "state": "ok",
+      "status": 200,
+      "req": {
+        "method": "POST",
+        "url": "http://mock.test/login",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": "{\"user\": \"ann\"}"
+      },
+      "secrets": [
+        "sk-golden-123",
+        "p4ss-word"
+      ],
+      "tests": []
+    },
+    {
+      "name": "pick",
+      "state": "failed",
+      "error": "no token for ann",
+      "tests": []
+    },
+    {
+      "name": "check",
+      "state": "skipped",
+      "error": "Nothing before it succeeded",
+      "tests": []
+    },
+    {
+      "name": "wait",
+      "state": "skipped",
+      "error": "Nothing before it succeeded",
+      "tests": []
+    },
+    {
+      "name": "single",
+      "state": "skipped",
+      "error": "Nothing before it succeeded",
+      "tests": []
+    },
+    {
+      "name": "skipme",
+      "state": "skipped",
+      "error": "Nothing before it succeeded",
+      "tests": []
+    },
+    {
+      "name": "list",
+      "state": "skipped",
+      "error": "Nothing before it succeeded",
+      "tests": []
+    },
+    {
+      "name": "sum",
+      "state": "skipped",
+      "error": "Nothing before it succeeded",
+      "tests": []
+    }
+  ]
+}

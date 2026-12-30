@@ -1,0 +1,15 @@
+{
+  "odf": 1,
+  "children": [
+    { "kind": "openapi", "path": "01-petstore.json", "slug": "petstore", "title": "Petstore", "order": null },
+    {
+      "kind": "folder", "path": "api", "slug": "api", "title": "Api", "order": null,
+      "children": [
+        { "kind": "openapi", "path": "api/openapi.yaml", "slug": "openapi", "title": "Shop API", "order": null },
+        { "kind": "notebook", "path": "api/try-checkout.json", "slug": "try-checkout", "title": "Try the checkout", "order": null }
+      ]
+    },
+    { "kind": "openapi", "path": "old.yml", "slug": "old", "title": "Old API", "order": null },
+    { "kind": "notebook", "path": "scratch.json", "slug": "scratch", "title": "Scratch", "order": null }
+  ]
+}

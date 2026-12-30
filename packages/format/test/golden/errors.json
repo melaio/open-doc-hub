@@ -1,0 +1,15 @@
+{
+  "not an object": "expected an object",
+  "wrong format": "not a Melaio notebook (format melaio.notebook, version 1)",
+  "wrong version": "not a Melaio notebook (format melaio.notebook, version 1)",
+  "unknown kind": "a notebook holds a request, a flow or an environment",
+  "empty name": "the notebook has no name",
+  "name not a string": "the notebook has no name",
+  "missing cells": "the notebook has no cells",
+  "more than 200 cells": "the notebook has more than 200 cells",
+  "exactly 200 cells": "accepted",
+  "unknown cell kind": "cell 1: unknown kind code",
+  "no beepost cell": "a notebook holds exactly one beepost cell, found 0",
+  "two beepost cells": "a notebook holds exactly one beepost cell, found 2",
+  "variant differs from kind": "cell 1: a request notebook holds a flow cell"
+}

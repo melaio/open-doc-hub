@@ -1,0 +1,24 @@
+{
+  "odf": 1,
+  "title": "Handbook",
+  "page": "index.md",
+  "children": [
+    {
+      "kind": "folder", "path": "guides", "slug": "how-to", "title": "All guides", "order": 1, "page": "guides/index.md",
+      "children": [
+        { "kind": "page", "path": "guides/a.md", "slug": "a", "title": "Alpha", "order": null },
+        { "kind": "page", "path": "guides/README.md", "slug": "readme", "title": "Read me first", "order": null }
+      ]
+    },
+    {
+      "kind": "folder", "path": "only-page", "slug": "only-page", "title": "Only a page", "order": null, "page": "only-page/index.md",
+      "children": []
+    },
+    {
+      "kind": "folder", "path": "reference", "slug": "reference", "title": "Reference", "order": null, "page": "reference/Index.md",
+      "children": [
+        { "kind": "page", "path": "reference/b.md", "slug": "b", "title": "Beta", "order": null }
+      ]
+    }
+  ]
+}

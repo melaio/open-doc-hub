@@ -1,0 +1,21 @@
+{
+  "odf": 1,
+  "children": [
+    { "kind": "page", "path": "all-keys.md", "slug": "every-key", "title": "Every key", "order": 1 },
+    { "kind": "page", "path": "order-text.md", "slug": "order-text", "title": "Order as text", "order": 2 },
+    { "kind": "page", "path": "number-title.md", "slug": "number-title", "title": "1.10", "order": null },
+    { "kind": "page", "path": "folded-title.md", "slug": "folded-title", "title": "A folded title", "order": null },
+    { "kind": "page", "path": "broken.md", "slug": "broken", "title": "Broken YAML", "order": null },
+    { "kind": "page", "path": "empty-title.md", "slug": "empty-title", "title": "From the heading", "order": null },
+    { "kind": "page", "path": "unclosed.md", "slug": "unclosed", "title": "No closing line", "order": null },
+    { "kind": "page", "path": "boolean-title.md", "slug": "boolean-title", "title": "true", "order": null },
+    { "kind": "page", "path": "wrong-types.md", "slug": "wrong-types", "title": "Wrong types", "order": null }
+  ],
+  "links": {
+    "all-keys.md": [
+      { "href": "hidden.md", "target": { "kind": "page", "path": "hidden.md" } },
+      { "href": "secret/", "target": { "kind": "folder", "path": "secret" } },
+      { "href": "secret/inner.md", "target": { "kind": "page", "path": "secret/inner.md" } }
+    ]
+  }
+}

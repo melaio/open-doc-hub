@@ -1,0 +1,17 @@
+{
+  "odf": 1,
+  "children": [
+    {
+      "kind": "folder", "path": "setup", "slug": "setup", "title": "Set up", "order": 1,
+      "children": [
+        { "kind": "page", "path": "setup/first.md", "slug": "first", "title": "First steps", "order": null }
+      ]
+    },
+    {
+      "kind": "folder", "path": "both", "slug": "both", "title": "From the page", "order": null, "page": "both/index.md",
+      "children": [
+        { "kind": "page", "path": "both/extra.md", "slug": "extra", "title": "Extra", "order": null }
+      ]
+    }
+  ]
+}

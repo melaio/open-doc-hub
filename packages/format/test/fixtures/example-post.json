@@ -1,0 +1,29 @@
+{
+  "format": "melaio.notebook",
+  "version": 1,
+  "kind": "request",
+  "name": "Echo a POST",
+  "cells": [
+    {
+      "kind": "markdown",
+      "text": "# Echo a POST\n\n`POST {{baseUrl}}/post` with a JSON body; httpbin echoes it back.\n"
+    },
+    {
+      "kind": "beepost",
+      "variant": "request",
+      "data": {
+        "method": "POST",
+        "url": "{{baseUrl}}/post",
+        "params": [],
+        "headers": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "json", "text": "{\n  \"from\": \"melaio\"\n}", "form": [] },
+        "auth": { "type": "none" },
+        "pre": ""
+      }
+    },
+    {
+      "kind": "test",
+      "text": "bee.test(\"status is 200\", () => bee.expect(bee.response.status).toBe(200));\nbee.test(\"it echoes the body\", () => bee.expect(bee.response.json().json.from).toBe(\"melaio\"));\n"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "odf": 1,
+  "children": [
+    {
+      "kind": "folder", "path": "guides", "slug": "guides", "title": "Guides", "order": null, "page": "guides/index.md",
+      "children": [
+        { "kind": "page", "path": "guides/FAQ.md", "slug": "faq", "title": "Questions", "order": null },
+        { "kind": "page", "path": "guides/setup.md", "slug": "setup", "title": "Setup", "order": null }
+      ]
+    }
+  ],
+  "edits": [
+    {
+      "op": "new-page", "in": "guides", "title": "Getting started",
+      "expect": { "path": "guides/getting-started.md", "files": { "guides/getting-started.md": "---\ntitle: Getting started\n---\n" } }
+    },
+    {
+      "op": "new-page", "in": "guides", "title": "Setup",
+      "expect": { "path": "guides/setup-2.md", "files": { "guides/setup-2.md": "---\ntitle: Setup\n---\n" } }
+    },
+    {
+      "op": "new-page", "in": "guides", "title": "Setup",
+      "expect": { "path": "guides/setup-3.md", "files": { "guides/setup-3.md": "---\ntitle: Setup\n---\n" } }
+    },
+    {
+      "op": "new-page", "in": "guides", "title": "Faq",
+      "expect": { "path": "guides/faq-2.md", "files": { "guides/faq-2.md": "---\ntitle: Faq\n---\n" } }
+    },
+    {
+      "op": "new-page", "in": "guides", "title": "Index",
+      "expect": { "path": "guides/index-2.md", "files": { "guides/index-2.md": "---\ntitle: Index\n---\n" } }
+    },
+    {
+      "op": "new-page", "in": "guides", "title": "Readme",
+      "expect": { "path": "guides/readme-2.md", "files": { "guides/readme-2.md": "---\ntitle: Readme\n---\n" } }
+    },
+    {
+      "op": "new-page", "in": "", "title": "Hướng dẫn",
+      "expect": { "path": "huong-dan.md", "files": { "huong-dan.md": "---\ntitle: Hướng dẫn\n---\n" } }
+    }
+  ],
+  "after": {
+    "odf": 1,
+    "children": [
+      {
+        "kind": "folder", "path": "guides", "slug": "guides", "title": "Guides", "order": null, "page": "guides/index.md",
+        "children": [
+          { "kind": "page", "path": "guides/faq-2.md", "slug": "faq-2", "title": "Faq", "order": null },
+          { "kind": "page", "path": "guides/getting-started.md", "slug": "getting-started", "title": "Getting started", "order": null },
+          { "kind": "page", "path": "guides/index-2.md", "slug": "index-2", "title": "Index", "order": null },
+          { "kind": "page", "path": "guides/FAQ.md", "slug": "faq", "title": "Questions", "order": null },
+          { "kind": "page", "path": "guides/readme-2.md", "slug": "readme-2", "title": "Readme", "order": null },
+          { "kind": "page", "path": "guides/setup-2.md", "slug": "setup-2", "title": "Setup", "order": null },
+          { "kind": "page", "path": "guides/setup-3.md", "slug": "setup-3", "title": "Setup", "order": null },
+          { "kind": "page", "path": "guides/setup.md", "slug": "setup", "title": "Setup", "order": null }
+        ]
+      },
+      { "kind": "page", "path": "huong-dan.md", "slug": "huong-dan", "title": "Hướng dẫn", "order": null }
+    ]
+  }
+}

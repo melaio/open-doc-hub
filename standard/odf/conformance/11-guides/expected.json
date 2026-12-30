@@ -1,0 +1,34 @@
+{
+  "odf": 1,
+  "children": [
+    {
+      "kind": "folder", "path": "getting-started", "slug": "getting-started", "title": "Getting started", "order": 1,
+      "children": [
+        { "kind": "page", "path": "getting-started/overview.md", "slug": "overview", "title": "Overview", "order": 1 },
+        { "kind": "page", "path": "getting-started/install.md", "slug": "install", "title": "Install the SDK", "order": 2 },
+        { "kind": "page", "path": "getting-started/authentication.md", "slug": "authentication", "title": "Authentication", "order": null }
+      ]
+    },
+    {
+      "kind": "folder", "path": "upgrade", "slug": "upgrade", "title": "Upgrade", "order": 2,
+      "children": [
+        { "kind": "page", "path": "upgrade/go.md", "slug": "go", "title": "Go v4", "order": null },
+        { "kind": "page", "path": "upgrade/js.md", "slug": "js", "title": "JavaScript v5", "order": null },
+        {
+          "kind": "folder", "path": "upgrade/legacy", "slug": "legacy", "title": "Legacy", "order": null,
+          "children": [
+            {
+              "kind": "folder", "path": "upgrade/legacy/v1", "slug": "v1", "title": "V1", "order": null,
+              "children": [
+                { "kind": "page", "path": "upgrade/legacy/v1/notes.md", "slug": "notes", "title": "v1 notes", "order": null }
+              ]
+            }
+          ]
+        },
+        { "kind": "page", "path": "upgrade/python.md", "slug": "python", "title": "Python v4", "order": null }
+      ]
+    },
+    { "kind": "page", "path": "changelog.md", "slug": "changelog", "title": "Changelog", "order": 9 },
+    { "kind": "page", "path": "webhooks.md", "slug": "webhooks", "title": "Webhooks", "order": null }
+  ]
+}

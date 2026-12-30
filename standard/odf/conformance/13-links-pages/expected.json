@@ -1,0 +1,56 @@
+{
+  "odf": 1,
+  "title": "Home",
+  "page": "index.md",
+  "children": [
+    {
+      "kind": "folder", "path": "bare", "slug": "bare", "title": "Bare", "order": null,
+      "children": [
+        { "kind": "page", "path": "bare/note.md", "slug": "note", "title": "Note", "order": null }
+      ]
+    },
+    {
+      "kind": "folder", "path": "guides", "slug": "guides", "title": "Guides", "order": null, "page": "guides/index.md",
+      "children": [
+        { "kind": "page", "path": "guides/my page.md", "slug": "my-page", "title": "My page", "order": null },
+        { "kind": "page", "path": "guides/use.md", "slug": "use", "title": "Use", "order": null }
+      ]
+    },
+    { "kind": "page", "path": "setup.md", "slug": "setup", "title": "Setup", "order": null }
+  ],
+  "links": {
+    "index.md": [
+      { "href": "setup.md", "target": { "kind": "page", "path": "setup.md" } },
+      { "href": "guides", "target": { "kind": "folder", "path": "guides" } },
+      { "href": "guides/use.md#daily-use", "target": { "kind": "page", "path": "guides/use.md", "heading": "Daily use" } }
+    ],
+    "guides/use.md": [
+      { "href": "my%20page.md", "target": { "kind": "page", "path": "guides/my page.md" } },
+      { "href": "../setup.md", "target": { "kind": "page", "path": "setup.md" } },
+      { "href": "/setup.md", "target": { "kind": "page", "path": "setup.md" } },
+      { "href": "%2e%2e/setup.md", "target": { "kind": "page", "path": "setup.md" } },
+      { "href": "../hidden.md", "target": { "kind": "page", "path": "hidden.md" } },
+      { "href": "../setup.md#install", "target": { "kind": "page", "path": "setup.md", "heading": "Install" } },
+      { "href": "../setup.md#cai-dat", "target": { "kind": "page", "path": "setup.md", "heading": "Cài đặt" } },
+      { "href": "../setup.md#nowhere", "target": { "kind": "page", "path": "setup.md" } },
+      { "href": "../setup.md?plain=1#install", "target": { "kind": "page", "path": "setup.md", "heading": "Install" } },
+      { "href": "#daily-use", "target": { "kind": "page", "path": "guides/use.md", "heading": "Daily use" } },
+      { "href": "../bare", "target": { "kind": "folder", "path": "bare" } },
+      { "href": "../bare/", "target": { "kind": "folder", "path": "bare" } },
+      { "href": "./", "target": { "kind": "folder", "path": "guides" } },
+      { "href": "index.md", "target": { "kind": "folder", "path": "guides" } },
+      { "href": "../index.md", "target": { "kind": "folder", "path": "" } },
+      { "href": "/", "target": { "kind": "folder", "path": "" } },
+      { "href": "../setup", "target": null },
+      { "href": "../Setup.md", "target": null },
+      { "href": "../missing.md", "target": null },
+      { "href": "../.private.md", "target": null },
+      { "href": "../../README.md", "target": null },
+      { "href": "/../README.md", "target": null },
+      { "href": "%2e%2e/%2e%2e/README.md", "target": null },
+      { "href": "..%2Fsetup.md", "target": null },
+      { "href": "..%5Csetup.md", "target": null },
+      { "href": "../setup.md%00", "target": null }
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "format": "melaio.notebook",
+  "version": 1,
+  "kind": "request",
+  "name": "With meta",
+  "meta": { "data": { "source": "hand-written" } },
+  "cells": [
+    {
+      "kind": "markdown",
+      "text": "# With meta\n\nA key Melaio doesn't read, holding a `data` object before the cell's own.\n"
+    },
+    {
+      "kind": "beepost",
+      "variant": "request",
+      "data": { "method": "DELETE", "url": "{{baseUrl}}/users/1" }
+    }
+  ]
+}

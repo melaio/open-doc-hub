@@ -1,0 +1,270 @@
+// US-H4.3 — the MCP tools that write guides and notebook docs, called with API tokens on the hub's own tool list. The hub
+// runs with HUB_ENV_SETUP_ROLE=owner, so an env's doc needs an owner, as on API-NOTEBOOK-SAVE.
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ROLES, type Role } from "../src/auth/roles";
+import { addUser, bearer, collection, fixture, importBytes, login, sha256, startHub, withSession, type Hub } from "./hub";
+
+const WRITERS = ["create_guide", "update_guide", "edit_notebook_doc"];
+const guideText = (title: string, body: string) => `---\ntitle: ${title}\n---\n${body}\n`;
+/** Characters that String.replace and JSON treat specially. */
+const TRICKY = "# Echo\n\nCosts $$5, `$` then $& and $1, \"quoted\" café.\n";
+const TWINS = JSON.stringify({
+  format: "melaio.notebook", version: 1, kind: "request", name: "Twins",
+  cells: [
+    { kind: "markdown", text: "Same words" },
+    { kind: "beepost", variant: "request", data: { method: "GET", url: "https://example.com" } },
+    { kind: "markdown", text: "Same words" },
+  ],
+});
+
+let hub: Hub;
+const tokens = {} as Record<Role, string>;
+
+function must(res: { statusCode: number; body: string }, code: number): void {
+  if (res.statusCode !== code) throw new Error(`${res.statusCode} ${res.body}`);
+}
+
+async function rpc(role: Role, method: string, params: object = {}) {
+  const res = await hub.raw(bearer(tokens[role], {
+    method: "POST", url: "/mcp", headers: { accept: "application/json, text/event-stream" }, payload: { jsonrpc: "2.0", id: 1, method, params },
+  }));
+  expect(res.statusCode, res.body).toBe(200);
+  return res.json().result;
+}
+
+/** The tool's JSON answer; fails on a tool error. */
+async function call(role: Role, name: string, args: object = {}) {
+  const result = await rpc(role, "tools/call", { name, arguments: args });
+  expect(result.isError, JSON.stringify(result)).toBeFalsy();
+  return JSON.parse(result.content[0].text);
+}
+
+/** The tool error's `{ error, status, … }`; fails when the call succeeds. */
+async function refused(role: Role, name: string, args: object = {}) {
+  const result = await rpc(role, "tools/call", { name, arguments: args });
+  expect(result.isError, JSON.stringify(result)).toBe(true);
+  return JSON.parse(result.content[0].text);
+}
+
+const notebookFile = (file: string) => join(hub.dataDir, "w", "c", ...file.split("/"));
+const guideFile = (path: string) => join(hub.dataDir, "w", "guides", ...`${path}.md`.split("/"));
+const onDisk = (file: string) => readFile(file, "utf8");
+const versionOf = async (file: string): Promise<string> => (await call("viewer", "read_notebook", { collection: "c", file })).version;
+
+/** `text` with the JSON string of `from` swapped for the one of `to`, every other character as it was. */
+function swapped(text: string, from: string, to: string): string {
+  const was = JSON.stringify(from);
+  const at = text.indexOf(was);
+  expect(at).toBeGreaterThan(-1);
+  return text.slice(0, at) + JSON.stringify(to) + text.slice(at + was.length);
+}
+
+beforeAll(async () => {
+  hub = await startHub(undefined, { envSetupRole: "owner" });
+  await collection(hub.app);
+  for (const file of ["example-get.json", "example-post.json", "example.json", "meta-data.json", "cases.json", "escaped.json", "env/staging.json"]) {
+    must(await importBytes(hub.app, file, fixture(file)), 201);
+  }
+  must(await importBytes(hub.app, "env/dropped.json", fixture("env/staging.json")), 201);
+  must(await importBytes(hub.app, "twins.json", TWINS), 201);
+  for (const role of ROLES) {
+    const user = await addUser(hub, `${role}@hub.test`, role);
+    const session = await login(hub.raw, user.email, user.password);
+    const made = await hub.raw(withSession(session, { method: "POST", url: "/api/tokens", payload: { workspace: "w", role } }));
+    must(made, 201);
+    tokens[role] = made.json().token;
+  }
+});
+afterAll(() => hub.close());
+
+describe("US-H4.3/AC1 create_guide", () => {
+  const text = guideText("Quickstart", "Install it, then run it.");
+
+  it("writes a new guide at a path in a group", async () => {
+    const made = await call("editor", "create_guide", { path: "getting-started/quickstart", text });
+    expect(made).toEqual({ path: "getting-started/quickstart", title: "Quickstart", version: sha256(text), created: true });
+    expect(await onDisk(guideFile("getting-started/quickstart"))).toBe(text);
+    const { tree } = await call("viewer", "guide_tree");
+    expect(tree).toContainEqual(expect.objectContaining({
+      kind: "group", path: "getting-started", children: [{ kind: "page", path: "getting-started/quickstart", slug: "quickstart", title: "Quickstart" }],
+    }));
+  });
+
+  it("an existing path is an \"already exists\" error and keeps the guide", async () => {
+    await call("editor", "create_guide", { path: "taken", text });
+    const e = await refused("editor", "create_guide", { path: "taken", text: guideText("Other", "Other words.") });
+    expect(e).toEqual({ error: expect.stringContaining("already exists"), status: 409, version: sha256(text) });
+    expect(await onDisk(guideFile("taken"))).toBe(text);
+  });
+
+  it("a guide without a title, or a path outside the guides, writes nothing", async () => {
+    expect((await refused("editor", "create_guide", { path: "untitled", text: "No frontmatter." })).status).toBe(422);
+    expect((await refused("editor", "create_guide", { path: "../c/out", text })).status).toBe(400);
+    expect((await refused("viewer", "read_guide", { path: "untitled" })).status).toBe(404);
+  });
+});
+
+describe("US-H4.3/AC2 update_guide", () => {
+  const path = "ops/deploy";
+  const first = guideText("Deploy", "First words.");
+  const second = guideText("Deploy", "Second words.");
+
+  it("saves on the version read_guide gave; a changed guide answers its current version and isn't written", async () => {
+    await call("editor", "create_guide", { path, text: first });
+    const { version } = await call("editor", "read_guide", { path });
+    const saved = await call("editor", "update_guide", { path, version, text: second });
+    expect(saved).toEqual({ path, title: "Deploy", version: sha256(second), created: false });
+    expect(await onDisk(guideFile(path))).toBe(second);
+
+    const e = await refused("editor", "update_guide", { path, version, text: guideText("Deploy", "Stale words.") });
+    expect(e).toEqual({ error: expect.stringContaining("has changed"), status: 409, version: saved.version });
+    expect(await onDisk(guideFile(path))).toBe(second);
+  });
+
+  it("needs a version, and a guide that exists", async () => {
+    const e = await refused("editor", "update_guide", { path, text: second });
+    expect(e.status).toBe(400);
+    expect(e.error).toContain("version");
+    expect((await refused("editor", "update_guide", { path: "ops/nope", version: "v1", text: second })).status).toBe(404);
+  });
+});
+
+describe("US-H4.3/AC3 edit_notebook_doc", () => {
+  const cases: { file: string; cell: number }[] = [
+    { file: "example-get.json", cell: 0 },
+    { file: "example.json", cell: 0 },
+    { file: "meta-data.json", cell: 0 },
+    { file: "cases.json", cell: 2 },
+  ];
+  for (const { file, cell } of cases) {
+    it(`${file}: replaces doc cell ${cell} and keeps every other byte`, async () => {
+      const before = await onDisk(notebookFile(file));
+      const read = await call("editor", "read_notebook", { collection: "c", file });
+      const saved = await call("editor", "edit_notebook_doc", { collection: "c", file, version: read.version, cell, markdown: TRICKY });
+      const after = await onDisk(notebookFile(file));
+      expect(after).toBe(swapped(before, read.notebook.cells[cell].text, TRICKY));
+      expect(saved).toMatchObject({ file, version: sha256(after) });
+    });
+  }
+
+  it("needs the notebook's version: a stale one answers the current version and writes nothing", async () => {
+    const at = { collection: "c", file: "example-post.json", cell: 0 };
+    const version = await versionOf(at.file);
+    const saved = await call("editor", "edit_notebook_doc", { ...at, version, markdown: "First edit." });
+    const bytes = await onDisk(notebookFile(at.file));
+    const e = await refused("editor", "edit_notebook_doc", { ...at, version, markdown: "Stale edit." });
+    expect(e).toEqual({ error: expect.stringContaining("has changed"), status: 409, version: saved.version });
+    const none = await refused("editor", "edit_notebook_doc", { ...at, markdown: "No version." });
+    expect(none.status).toBe(400);
+    expect(none.error).toContain("version");
+    expect(await onDisk(notebookFile(at.file))).toBe(bytes);
+  });
+
+  it("refuses a cell that isn't a doc cell and names the ones that are", async () => {
+    const version = await versionOf("cases.json");
+    for (const cell of [1, 9]) {
+      const e = await refused("editor", "edit_notebook_doc", { collection: "c", file: "cases.json", version, cell, markdown: "x" });
+      expect(e.status).toBe(422);
+      expect(e.error).toContain("0, 2");
+    }
+  });
+
+  it("refuses an edit that would change other bytes: an unusual escaping, or the same text in an earlier cell", async () => {
+    for (const { file, cell } of [{ file: "escaped.json", cell: 0 }, { file: "twins.json", cell: 2 }]) {
+      const bytes = await onDisk(notebookFile(file));
+      const e = await refused("editor", "edit_notebook_doc", { collection: "c", file, version: await versionOf(file), cell, markdown: "New words." });
+      expect(e.status, file).toBe(422);
+      expect(await onDisk(notebookFile(file)), file).toBe(bytes);
+    }
+  });
+
+  it("an env's doc needs the env-setup role, and keeps its secrets", async () => {
+    const file = "env/staging.json";
+    const before = await onDisk(notebookFile(file));
+    const read = await call("owner", "read_notebook", { collection: "c", file });
+    const args = { collection: "c", file, version: read.version, cell: 0, markdown: "# Staging\n\nNew words.\n" };
+    expect((await refused("editor", "edit_notebook_doc", args)).status).toBe(403);
+    expect(await onDisk(notebookFile(file))).toBe(before);
+    await call("owner", "edit_notebook_doc", args);
+    expect(await onDisk(notebookFile(file))).toBe(swapped(before, read.notebook.cells[0].text, args.markdown));
+    const now = await call("owner", "read_notebook", { collection: "c", file });
+    expect(now.notebook.cells[1]).toEqual(read.notebook.cells[1]);
+  });
+
+  it("refuses an env file that still holds secret values, rather than losing them", async () => {
+    const file = "env/dropped.json";
+    const plain = fixture("env/staging.json").toString();
+    await writeFile(notebookFile(file), plain);
+    const e = await refused("owner", "edit_notebook_doc", { collection: "c", file, version: await versionOf(file), cell: 0, markdown: "x" });
+    expect(e.status).toBe(422);
+    expect(JSON.stringify(e)).not.toContain("hunter2");
+    expect(await onDisk(notebookFile(file))).toBe(plain);
+  });
+});
+
+describe("US-H4.3/AC4 search and last editor", () => {
+  const by = { email: "editor@hub.test" };
+
+  it("a created and an updated guide are found within 2 s, with the token's user as last editor", async () => {
+    const path = "animals/fish";
+    const found = async (query: string) => (await call("viewer", "search", { query, scope: "guides" })).hits.map((h: { path: string }) => h.path);
+
+    let start = Date.now();
+    const made = await call("editor", "create_guide", { path, text: guideText("Fish", "The zebrafish swims.") });
+    expect(await found("zebrafish")).toEqual([path]);
+    expect(Date.now() - start).toBeLessThan(2000);
+    expect((await call("viewer", "read_guide", { path })).updatedBy).toMatchObject(by);
+
+    start = Date.now();
+    await call("owner", "update_guide", { path, version: made.version, text: guideText("Fish", "The axolotl swims.") });
+    expect(await found("axolotl")).toEqual([path]);
+    expect(Date.now() - start).toBeLessThan(2000);
+    expect(await found("zebrafish")).toEqual([]);
+    expect((await call("viewer", "read_guide", { path })).updatedBy).toMatchObject({ email: "owner@hub.test" });
+  });
+
+  it("an edited doc is found within 2 s, with the token's user as last editor", async () => {
+    const file = "twins.json";
+    const version = await versionOf(file);
+    const start = Date.now();
+    await call("editor", "edit_notebook_doc", { collection: "c", file, version, cell: 0, markdown: "The wolverine digs." });
+    const { hits } = await call("viewer", "search", { query: "wolverine", scope: "collections" });
+    expect(Date.now() - start).toBeLessThan(2000);
+    expect(hits).toEqual([expect.objectContaining({ kind: "notebook", collection: "c", path: file })]);
+    const { notebooks } = await call("viewer", "list_notebooks", { collection: "c" });
+    expect(notebooks.find((n: { file: string }) => n.file === file).updatedBy).toMatchObject(by);
+  });
+});
+
+describe("US-H4.3/AC5 viewer token", () => {
+  const names = async (role: Role): Promise<string[]> => (await rpc(role, "tools/list")).tools.map((t: { name: string }) => t.name);
+
+  it("is offered no writing tool; an editor token is offered all of them", async () => {
+    const viewer = await names("viewer");
+    expect(viewer).toContain("read_guide");
+    for (const name of WRITERS) expect(viewer).not.toContain(name);
+    expect(await names("editor")).toEqual(expect.arrayContaining(WRITERS));
+  });
+
+  it("a call by name is refused with \"forbidden\" and writes nothing", async () => {
+    const path = "locked/page";
+    const text = guideText("Locked", "Locked words.");
+    const { version } = await call("editor", "create_guide", { path, text });
+    const file = "example.json";
+    const bytes = await onDisk(notebookFile(file));
+    const other = guideText("Viewer", "Viewer words.");
+    const attempts: [string, object][] = [
+      ["create_guide", { path: "locked/new", text: other }],
+      ["update_guide", { path, version, text: other }],
+      ["edit_notebook_doc", { collection: "c", file, version: await versionOf(file), cell: 0, markdown: "Viewer words." }],
+    ];
+    for (const [name, args] of attempts) {
+      expect(await refused("viewer", name, args), name).toEqual({ error: expect.stringMatching(/^forbidden/), status: 403 });
+    }
+    expect((await refused("viewer", "read_guide", { path: "locked/new" })).status).toBe(404);
+    expect(await onDisk(guideFile(path))).toBe(text);
+    expect(await onDisk(notebookFile(file))).toBe(bytes);
+  });
+});

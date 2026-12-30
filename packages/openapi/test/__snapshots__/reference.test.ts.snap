@@ -1,0 +1,711 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`US-H2.3/AC2 the overview > has the description, base URLs, authentication, errors and the tree of tag groups and tags with counts 1`] = `
+"# Store API
+
+Version \`3.4.0\` · OpenAPI 3.0.3 · 2 endpoints
+
+Create carts, take payments and issue refunds.
+
+## Base URLs
+
+- \`https://api.eu.store.test\` — Europe
+- \`https://api.us.store.test\`
+
+Choose one with the \`{{baseUrl}}\` variable of your environment.
+
+## Authentication
+
+- **bearer** — Bearer token, in the \`Authorization\` header · used by default. A token from the Authentication guide.
+
+## Errors
+
+| Status | Description | Endpoints |
+| --- | --- | --- |
+| 401 | No valid token | 2 |
+| 422 | Invalid cart | 1 |
+
+## Endpoints
+
+- **Commerce** (2)
+  - **Carts** (2)
+    - \`POST /v1/carts\` Create a cart
+    - **Items** (1)
+      - \`GET /v1/carts/{cartId}/items\` List items
+"
+`;
+
+exports[`US-H2.3/AC3, AC4 snapshots of the endpoint pages ($ref, oneOf, arrays) > GET /v1/carts/{cartId}/items 1`] = `
+"# List items
+
+\`GET /v1/carts/{cartId}/items\`
+
+## Authorizations
+
+- **bearer** — Bearer token, in the \`Authorization\` header · **required**. A token from the Authentication guide.
+
+## Parameters
+
+### Path
+
+- \`cartId\` string · **required** — The cart's id.
+
+### Query
+
+- \`limit\` integer — Default: \`20\`. ≥ 1, ≤ 100.
+
+## Responses
+
+### 200
+
+The items
+
+\`application/json\` · array of Item
+
+- \`sku\` string · **required**
+- \`quantity\` integer · **required** — ≥ 1.
+
+Example:
+
+\`\`\`json
+[
+  {
+    "sku": "string",
+    "quantity": 1
+  }
+]
+\`\`\`
+
+### 401
+
+No valid token
+
+\`application/json\` · Error
+
+- \`error\` string · **required**
+
+Example:
+
+\`\`\`json
+{
+  "error": "string"
+}
+\`\`\`
+
+## Code samples
+
+### cURL
+
+\`\`\`bash
+curl '{{baseUrl}}/v1/carts/{{cartId}}/items' \\
+  -H 'Authorization: Bearer {{token}}'
+\`\`\`
+
+### JavaScript
+
+\`\`\`javascript
+const res = await fetch("{{baseUrl}}/v1/carts/{{cartId}}/items", {
+  method: "GET",
+  headers: {
+    "Authorization": "Bearer {{token}}",
+  },
+});
+console.log(res.status, await res.text());
+\`\`\`
+
+### Python
+
+\`\`\`python
+import requests
+
+res = requests.get(
+    "{{baseUrl}}/v1/carts/{{cartId}}/items",
+    headers={
+        "Authorization": "Bearer {{token}}",
+    },
+)
+print(res.status_code, res.text)
+\`\`\`
+
+### Go
+
+\`\`\`go
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+)
+
+func main() {
+	req, err := http.NewRequest("GET", "{{baseUrl}}/v1/carts/{{cartId}}/items", nil)
+	if err != nil {
+		panic(err)
+	}
+	req.Header.Set("Authorization", "Bearer {{token}}")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		panic(err)
+	}
+	defer res.Body.Close()
+	out, _ := io.ReadAll(res.Body)
+	fmt.Println(res.Status, string(out))
+}
+\`\`\`
+"
+`;
+
+exports[`US-H2.3/AC3, AC4 snapshots of the endpoint pages ($ref, oneOf, arrays) > POST /v1/carts 1`] = `
+{
+  "authorizations": [
+    {
+      "description": "A token from the Authentication guide.",
+      "in": "header",
+      "name": "Authorization",
+      "required": true,
+      "scheme": "bearer",
+      "type": "Bearer token",
+    },
+  ],
+  "body": {
+    "contentType": "application/json",
+    "contentTypes": [
+      "application/json",
+    ],
+    "example": {
+      "currency": "EUR",
+      "customerId": "string",
+      "payment": {
+        "number": "string",
+        "type": "card",
+      },
+      "tags": [
+        "string",
+      ],
+    },
+    "required": true,
+    "schema": {
+      "label": "CartInput",
+      "properties": [
+        {
+          "description": "ISO 4217 code.",
+          "example": "EUR",
+          "label": "string",
+          "name": "currency",
+          "required": true,
+          "type": "string",
+        },
+        {
+          "description": "Owner of the cart.",
+          "label": "string",
+          "name": "customerId",
+          "type": "string",
+        },
+        {
+          "label": "one of Card, BankTransfer",
+          "name": "payment",
+          "oneOf": [
+            {
+              "label": "Card",
+              "properties": [
+                {
+                  "enum": [
+                    "card",
+                  ],
+                  "label": "string",
+                  "name": "type",
+                  "required": true,
+                  "type": "string",
+                },
+                {
+                  "label": "string",
+                  "name": "number",
+                  "required": true,
+                  "type": "string",
+                },
+              ],
+              "ref": "Card",
+              "title": "Card",
+              "type": "object",
+            },
+            {
+              "label": "BankTransfer",
+              "properties": [
+                {
+                  "enum": [
+                    "bank_transfer",
+                  ],
+                  "label": "string",
+                  "name": "type",
+                  "required": true,
+                  "type": "string",
+                },
+                {
+                  "label": "string",
+                  "name": "iban",
+                  "required": true,
+                  "type": "string",
+                },
+              ],
+              "ref": "BankTransfer",
+              "type": "object",
+            },
+          ],
+          "type": "oneOf",
+        },
+        {
+          "items": {
+            "label": "string",
+            "type": "string",
+          },
+          "label": "array of string",
+          "name": "tags",
+          "type": "array",
+        },
+      ],
+      "ref": "CartInput",
+      "type": "object",
+    },
+  },
+  "description": "Creates an empty cart for the signed-in customer.",
+  "folder": [
+    "Commerce",
+    "Carts",
+  ],
+  "id": "POST /v1/carts",
+  "key": "createCart",
+  "method": "POST",
+  "name": "Create a cart",
+  "operationId": "createCart",
+  "parameters": {
+    "cookie": [],
+    "header": [
+      {
+        "in": "header",
+        "name": "X-Request-Id",
+        "required": false,
+        "schema": {
+          "format": "uuid",
+          "label": "string (uuid)",
+          "type": "string",
+        },
+      },
+    ],
+    "path": [],
+    "query": [],
+  },
+  "path": "/v1/carts",
+  "responses": [
+    {
+      "contentType": "application/json",
+      "description": "Created",
+      "example": {
+        "currency": "EUR",
+        "id": "c_8f2a",
+        "items": [
+          {
+            "quantity": 1,
+            "sku": "string",
+          },
+        ],
+      },
+      "schema": {
+        "label": "Cart",
+        "properties": [
+          {
+            "example": "c_8f2a",
+            "label": "string",
+            "name": "id",
+            "readOnly": true,
+            "required": true,
+            "type": "string",
+          },
+          {
+            "example": "EUR",
+            "label": "string",
+            "name": "currency",
+            "required": true,
+            "type": "string",
+          },
+          {
+            "items": {
+              "label": "Item",
+              "properties": [
+                {
+                  "label": "string",
+                  "name": "sku",
+                  "required": true,
+                  "type": "string",
+                },
+                {
+                  "constraints": [
+                    "≥ 1",
+                  ],
+                  "label": "integer",
+                  "name": "quantity",
+                  "required": true,
+                  "type": "integer",
+                },
+              ],
+              "ref": "Item",
+              "type": "object",
+            },
+            "label": "array of Item",
+            "name": "items",
+            "required": true,
+            "type": "array",
+          },
+        ],
+        "ref": "Cart",
+        "type": "object",
+      },
+      "status": "201",
+    },
+    {
+      "contentType": "application/json",
+      "description": "No valid token",
+      "example": {
+        "error": "string",
+      },
+      "schema": {
+        "label": "Error",
+        "properties": [
+          {
+            "label": "string",
+            "name": "error",
+            "required": true,
+            "type": "string",
+          },
+        ],
+        "ref": "Error",
+        "type": "object",
+      },
+      "status": "401",
+    },
+    {
+      "contentType": "application/json",
+      "description": "Invalid cart",
+      "example": {
+        "error": "string",
+      },
+      "schema": {
+        "label": "Error",
+        "properties": [
+          {
+            "label": "string",
+            "name": "error",
+            "required": true,
+            "type": "string",
+          },
+        ],
+        "ref": "Error",
+        "type": "object",
+      },
+      "status": "422",
+    },
+  ],
+  "samples": {
+    "curl": "curl -X POST '{{baseUrl}}/v1/carts' \\
+  -H 'Authorization: Bearer {{token}}' \\
+  -H 'Content-Type: application/json' \\
+  -d '{"currency":"EUR","customerId":"string","payment":{"type":"card","number":"string"},"tags":["string"]}'",
+    "go": "package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+)
+
+func main() {
+	body := strings.NewReader(\`{
+  "currency": "EUR",
+  "customerId": "string",
+  "payment": {
+    "type": "card",
+    "number": "string"
+  },
+  "tags": [
+    "string"
+  ]
+}\`)
+	req, err := http.NewRequest("POST", "{{baseUrl}}/v1/carts", body)
+	if err != nil {
+		panic(err)
+	}
+	req.Header.Set("Authorization", "Bearer {{token}}")
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		panic(err)
+	}
+	defer res.Body.Close()
+	out, _ := io.ReadAll(res.Body)
+	fmt.Println(res.Status, string(out))
+}",
+    "javascript": "const res = await fetch("{{baseUrl}}/v1/carts", {
+  method: "POST",
+  headers: {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    "currency": "EUR",
+    "customerId": "string",
+    "payment": {
+      "type": "card",
+      "number": "string"
+    },
+    "tags": [
+      "string"
+    ]
+  }),
+});
+console.log(res.status, await res.text());",
+    "python": "import requests
+
+res = requests.post(
+    "{{baseUrl}}/v1/carts",
+    headers={
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+    },
+    json={
+        "currency": "EUR",
+        "customerId": "string",
+        "payment": {
+            "type": "card",
+            "number": "string",
+        },
+        "tags": [
+            "string",
+        ],
+    },
+)
+print(res.status_code, res.text)",
+  },
+  "servers": [
+    {
+      "description": "Europe",
+      "url": "https://api.eu.store.test",
+    },
+    {
+      "url": "https://api.us.store.test",
+    },
+  ],
+}
+`;
+
+exports[`US-H2.3/AC3, AC4 snapshots of the endpoint pages ($ref, oneOf, arrays) > POST /v1/carts 2`] = `
+"# Create a cart
+
+\`POST /v1/carts\`
+
+Creates an empty cart for the signed-in customer.
+
+## Authorizations
+
+- **bearer** — Bearer token, in the \`Authorization\` header · **required**. A token from the Authentication guide.
+
+## Parameters
+
+### Header
+
+- \`X-Request-Id\` string (uuid)
+
+### Body
+
+\`application/json\` · **required** · CartInput
+
+- \`currency\` string · **required** — ISO 4217 code. Example: \`EUR\`.
+- \`customerId\` string — Owner of the cart.
+- \`payment\` one of Card, BankTransfer
+  - Option 1 (one of): **Card**
+    - \`type\` string · **required** — Values: \`card\`.
+    - \`number\` string · **required**
+  - Option 2 (one of): **BankTransfer**
+    - \`type\` string · **required** — Values: \`bank_transfer\`.
+    - \`iban\` string · **required**
+- \`tags\` array of string
+
+Example:
+
+\`\`\`json
+{
+  "currency": "EUR",
+  "customerId": "string",
+  "payment": {
+    "type": "card",
+    "number": "string"
+  },
+  "tags": [
+    "string"
+  ]
+}
+\`\`\`
+
+## Responses
+
+### 201
+
+Created
+
+\`application/json\` · Cart
+
+- \`id\` string · **required** · read-only — Example: \`c_8f2a\`.
+- \`currency\` string · **required** — Example: \`EUR\`.
+- \`items\` array of Item · **required**
+  - \`sku\` string · **required**
+  - \`quantity\` integer · **required** — ≥ 1.
+
+Example:
+
+\`\`\`json
+{
+  "id": "c_8f2a",
+  "currency": "EUR",
+  "items": [
+    {
+      "sku": "string",
+      "quantity": 1
+    }
+  ]
+}
+\`\`\`
+
+### 401
+
+No valid token
+
+\`application/json\` · Error
+
+- \`error\` string · **required**
+
+Example:
+
+\`\`\`json
+{
+  "error": "string"
+}
+\`\`\`
+
+### 422
+
+Invalid cart
+
+\`application/json\` · Error
+
+- \`error\` string · **required**
+
+Example:
+
+\`\`\`json
+{
+  "error": "string"
+}
+\`\`\`
+
+## Code samples
+
+### cURL
+
+\`\`\`bash
+curl -X POST '{{baseUrl}}/v1/carts' \\
+  -H 'Authorization: Bearer {{token}}' \\
+  -H 'Content-Type: application/json' \\
+  -d '{"currency":"EUR","customerId":"string","payment":{"type":"card","number":"string"},"tags":["string"]}'
+\`\`\`
+
+### JavaScript
+
+\`\`\`javascript
+const res = await fetch("{{baseUrl}}/v1/carts", {
+  method: "POST",
+  headers: {
+    "Authorization": "Bearer {{token}}",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    "currency": "EUR",
+    "customerId": "string",
+    "payment": {
+      "type": "card",
+      "number": "string"
+    },
+    "tags": [
+      "string"
+    ]
+  }),
+});
+console.log(res.status, await res.text());
+\`\`\`
+
+### Python
+
+\`\`\`python
+import requests
+
+res = requests.post(
+    "{{baseUrl}}/v1/carts",
+    headers={
+        "Authorization": "Bearer {{token}}",
+        "Content-Type": "application/json",
+    },
+    json={
+        "currency": "EUR",
+        "customerId": "string",
+        "payment": {
+            "type": "card",
+            "number": "string",
+        },
+        "tags": [
+            "string",
+        ],
+    },
+)
+print(res.status_code, res.text)
+\`\`\`
+
+### Go
+
+\`\`\`go
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+)
+
+func main() {
+	body := strings.NewReader(\`{
+  "currency": "EUR",
+  "customerId": "string",
+  "payment": {
+    "type": "card",
+    "number": "string"
+  },
+  "tags": [
+    "string"
+  ]
+}\`)
+	req, err := http.NewRequest("POST", "{{baseUrl}}/v1/carts", body)
+	if err != nil {
+		panic(err)
+	}
+	req.Header.Set("Authorization", "Bearer {{token}}")
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		panic(err)
+	}
+	defer res.Body.Close()
+	out, _ := io.ReadAll(res.Body)
+	fmt.Println(res.Status, string(out))
+}
+\`\`\`
+"
+`;

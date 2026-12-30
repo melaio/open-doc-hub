@@ -1,0 +1,36 @@
+{
+  "name": "@beepost-hub/server",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "node --no-node-snapshot --import tsx src/main.ts",
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@beepost-hub/format": "workspace:*",
+    "@beepost-hub/odf": "workspace:*",
+    "@beepost-hub/openapi": "workspace:*",
+    "@beepost-hub/runner": "workspace:*",
+    "@beepost-hub/specs": "workspace:*",
+    "@fastify/multipart": "^9.0.0",
+    "@fastify/static": "^8.2.0",
+    "@libsql/client": "^0.15.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@node-rs/argon2": "^2.0.2",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.4.0",
+    "postgres": "^3.4.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

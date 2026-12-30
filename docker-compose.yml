@@ -1,0 +1,70 @@
+# Open Doc Hub with Postgres (US-H1.8). Copy .env.example to .env, set HUB_SECRET_KEY and the first admin, then
+#   docker compose up -d          the hub on http://localhost:8080
+#   git pull && docker compose up -d --build        upgrade
+# Compose builds the image from this checkout the first time. To run a published release instead, remove the build block
+# and set HUB_IMAGE=ghcr.io/melaio/open-doc-hub:<version> in .env.
+# Notebooks live on the hub-data volume, metadata in Postgres on the db volume. Every hub setting is an env var (README,
+# "Configuration"): add the ones you need under hub.environment.
+name: open-doc-hub
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: ${HUB_DB_PASSWORD:-hub}
+      POSTGRES_DB: hub
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub -d hub"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  hub:
+    build:
+      context: .
+    image: ${HUB_IMAGE:-open-doc-hub:local}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      HUB_DATABASE_URL: postgres://hub:${HUB_DB_PASSWORD:-hub}@db:5432/hub
+      HUB_SECRET_KEY: ${HUB_SECRET_KEY:?set HUB_SECRET_KEY in .env (openssl rand -base64 32)}
+      HUB_SECRET_KEY_PREVIOUS: ${HUB_SECRET_KEY_PREVIOUS:-}
+      HUB_TRASH_DAYS: ${HUB_TRASH_DAYS:-30}
+      HUB_ADMIN_EMAIL: ${HUB_ADMIN_EMAIL:-}
+      HUB_ADMIN_PASSWORD: ${HUB_ADMIN_PASSWORD:-}
+      HUB_PUBLIC_URL: ${HUB_PUBLIC_URL:-http://localhost:${HUB_PORT:-8080}}
+      HUB_RUN_ALLOW: ${HUB_RUN_ALLOW:-}
+      HUB_RUN_DENY_PUBLIC: ${HUB_RUN_DENY_PUBLIC:-false}
+      # Optional: an empty value is the hub's default (README, "Configuration").
+      HUB_PUBLIC_DOCS: ${HUB_PUBLIC_DOCS:-}
+      HUB_PUBLIC_RATE_LIMIT: ${HUB_PUBLIC_RATE_LIMIT:-}
+      HUB_TRUST_PROXY: ${HUB_TRUST_PROXY:-}
+      HUB_PUBLISH_ROLE: ${HUB_PUBLISH_ROLE:-}
+      HUB_ENV_SETUP_ROLE: ${HUB_ENV_SETUP_ROLE:-}
+      HUB_COMMENT_RATE_LIMIT: ${HUB_COMMENT_RATE_LIMIT:-}
+      HUB_ASSET_MAX_MB: ${HUB_ASSET_MAX_MB:-}
+      HUB_AI_LINKS: ${HUB_AI_LINKS:-}
+      HUB_MCP: ${HUB_MCP:-}
+      HUB_GIT_PULL_INTERVAL: ${HUB_GIT_PULL_INTERVAL:-}
+      HUB_GIT_MAX_MB: ${HUB_GIT_MAX_MB:-}
+      HUB_GIT_ALLOW_PRIVATE: ${HUB_GIT_ALLOW_PRIVATE:-}
+      HUB_GITHUB_URL: ${HUB_GITHUB_URL:-https://github.com}
+      HUB_GITLAB_URL: ${HUB_GITLAB_URL:-https://gitlab.com}
+      HUB_GITHUB_CLIENT_ID: ${HUB_GITHUB_CLIENT_ID:-}
+      HUB_GITHUB_CLIENT_SECRET: ${HUB_GITHUB_CLIENT_SECRET:-}
+      HUB_GITLAB_CLIENT_ID: ${HUB_GITLAB_CLIENT_ID:-}
+      HUB_GITLAB_CLIENT_SECRET: ${HUB_GITLAB_CLIENT_SECRET:-}
+    ports:
+      - "${HUB_PORT:-8080}:8080"
+    volumes:
+      - hub-data:/data
+
+volumes:
+  db:
+  hub-data:

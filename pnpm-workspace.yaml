@@ -1,0 +1,9 @@
+packages:
+  - packages/*
+  - apps/*
+
+# esbuild (used by tsx and vitest) runs an install script; without this `pnpm install` exits 1 (ERR_PNPM_IGNORED_BUILDS) and CI stops.
+allowBuilds:
+  esbuild: true
+  # isolated-vm (packages/runner's script sandbox, US-H1.5) is a native addon: its install builds or fetches the binary.
+  isolated-vm: true

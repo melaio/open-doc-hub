@@ -1,0 +1,20 @@
+{
+  "format": "melaio.notebook",
+  "version": 1,
+  "kind": "request",
+  "name": "Caf\u00e9 menu",
+  "cells": [
+    {
+      "kind": "markdown",
+      "text": "\u0023 Caf\u00e9 menu\n\nSee <https:\/\/example.com\/menu>.\n"
+    },
+    {
+      "kind": "beepost",
+      "variant": "request",
+      "data": {
+        "method": "GET",
+        "url": "https:\/\/example.com\/menu"
+      }
+    }
+  ]
+}
