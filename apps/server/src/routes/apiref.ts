@@ -2,7 +2,7 @@
 // (packages/openapi), never from its notebooks (AC7); the picker lists the APIs of the caller's workspaces only (AC1).
 // Access: auth/roles.ts (the list for any signed-in caller, the pages and the document for viewers and up).
 import type { FastifyPluginAsync } from "fastify";
-import { principalOf, sightOf } from "../auth/hook";
+import { principalOf, sharedWith, sightOf } from "../auth/hook";
 import type { AuthService } from "../auth/service";
 import type { ApiRefStore } from "../storage/apiref";
 import type { AudienceStore } from "../storage/audience";
@@ -14,14 +14,14 @@ const first = (v: unknown): string | undefined => (Array.isArray(v) ? first(v[0]
 export const apirefRoutes: FastifyPluginAsync<{ apiref: ApiRefStore; store: HubStore; auth: AuthService; audiences?: AudienceStore }> = async (app, { apiref, store, auth, audiences }) => {
   // API-APIREF-LIST — the APIs of the caller's workspaces (as API-WORKSPACE-LIST shows them), each with its category,
   // version and sync time: the API picker (AC1). US-H5.3/AC1: a session also gets the APIs shared with it, those of
-  // which it reads at least one endpoint.
+  // which it reads at least one endpoint; H13: a shared-only token those of its workspace.
   app.get("/api/apiref", { config: { apiId: "API-APIREF-LIST" } }, async (req) => {
     const who = principalOf(req);
     const visible = await auth.visibleWorkspaces(who);
     const all = (await store.listWorkspaces()).map((w) => w.name);
     const names = all.filter((n) => !visible || visible.has(n));
-    if (!visible || who.token || !audiences) return { apis: await apiref.list(names) };
-    const read = await audiences.readerWorkspaces(who.user.id);
+    if (!visible || !audiences) return { apis: await apiref.list(names) };
+    const read = await sharedWith(who, auth, audiences);
     const shared = all.filter((n) => read.has(n) && !visible.has(n));
     const sights = new Map(await Promise.all(shared.map(async (ws) => [ws, await audiences.readerSight(who.user.id, ws)] as const)));
     const apis = [];

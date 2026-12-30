@@ -55,8 +55,8 @@ export interface GroupListed { id: string; name: string; members?: number }
 export interface GroupMember { id: string; email: string; name: string; disabled: boolean }
 /** A group with its members (API-GROUP-GET). */
 export interface Group { id: string; name: string; members: GroupMember[] }
-/** An API token as API-TOKEN-LIST shows it: never its secret. */
-export interface TokenInfo { id: string; name: string; workspace: string; role: Role; createdAt: string; lastUsedAt: string | null }
+/** An API token as API-TOKEN-LIST shows it: never its secret. role `reader` is a shared-only token (H13). */
+export interface TokenInfo { id: string; name: string; workspace: string; role: Access; createdAt: string; lastUsedAt: string | null }
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly body: Record<string, unknown> = {}) {
@@ -456,7 +456,7 @@ export async function readNotifications(which: { id: string } | { all: true }): 
 export const listTokens = async (): Promise<TokenInfo[]> => (await json<{ tokens: TokenInfo[] }>(send("GET", "/api/tokens"))).tokens;
 
 // API-TOKEN-CREATE — the token's value is in this answer only
-export const createToken = (input: { name?: string; workspace: string; role: Role }): Promise<TokenInfo & { token: string }> =>
+export const createToken = (input: { name?: string; workspace: string; role: Access }): Promise<TokenInfo & { token: string }> =>
   json(send("POST", "/api/tokens", { json: input }));
 
 // API-TOKEN-DELETE

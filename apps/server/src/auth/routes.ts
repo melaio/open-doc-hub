@@ -1,5 +1,6 @@
 // Sign-in and API token endpoints (US-H1.3/AC1, AC2, AC6, AC7). Who may call each: ACCESS in ./roles.
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
+import type { AudienceStore } from "../storage/audience";
 import { principalOf } from "./hook";
 import { SESSION_COOKIE, SESSION_MS, type AuthService } from "./service";
 
@@ -9,7 +10,7 @@ type Body = Record<string, unknown> | undefined;
 const sessionCookie = (req: FastifyRequest, value: string, maxAgeSeconds: number) =>
   `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${req.protocol === "https" ? "; Secure" : ""}`;
 
-export const authRoutes: FastifyPluginAsync<{ auth: AuthService }> = async (app, { auth }) => {
+export const authRoutes: FastifyPluginAsync<{ auth: AuthService; readers: Pick<AudienceStore, "readerSight"> }> = async (app, { auth, readers }) => {
   // API-AUTH-SETUP — the one-time setup link's token creates the first org admin (AC1)
   app.post<{ Body: Body }>("/api/auth/setup", { config: { apiId: "API-AUTH-SETUP" } }, async (req, reply) => {
     const user = await auth.setup(req.body?.token, req.body?.email, req.body?.password, req.body?.name);
@@ -34,9 +35,9 @@ export const authRoutes: FastifyPluginAsync<{ auth: AuthService }> = async (app,
     return { user: who.user, via: who.via, csrfToken: who.session?.csrf };
   });
 
-  // API-TOKEN-CREATE — { name?, workspace, role }; the token is in this answer only (AC6)
+  // API-TOKEN-CREATE — { name?, workspace, role }; the token is in this answer only (AC6). H13: role `reader` is shared-only
   app.post<{ Body: Body }>("/api/tokens", { config: { apiId: "API-TOKEN-CREATE" } }, async (req, reply) =>
-    reply.code(201).send(await auth.createToken(principalOf(req), req.body ?? {})));
+    reply.code(201).send(await auth.createToken(principalOf(req), req.body ?? {}, readers)));
 
   // API-TOKEN-LIST — the user's tokens, without their secrets
   app.get("/api/tokens", { config: { apiId: "API-TOKEN-LIST" } }, async (req) => ({ tokens: await auth.listTokens(principalOf(req).user.id) }));

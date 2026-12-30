@@ -4,7 +4,7 @@ import { join } from "node:path";
 import Fastify, { type InjectOptions } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { accessControl } from "../src/auth/hook";
-import { ACCESS, rank, type Role } from "../src/auth/roles";
+import { ACCESS, rank, type Role, type TokenRole } from "../src/auth/roles";
 import type { AuthService } from "../src/auth/service";
 import { addUser, ADMIN, bearer, collection, fixture, importBytes, login, NB, setRole, sha256, startHub, withSession, type Hub, type Send, type Session } from "./hub";
 
@@ -86,7 +86,7 @@ async function commented(i: number, caller: Caller): Promise<void> {
   threadIds.set(i, res.json().thread);
 }
 
-async function mint(session: Session, workspace: string, role: Role): Promise<string> {
+async function mint(session: Session, workspace: string, role: TokenRole): Promise<string> {
   const res = await hub.raw(withSession(session, { method: "POST", url: "/api/tokens", payload: { workspace, role } }));
   if (res.statusCode !== 201) throw new Error(res.body);
   return res.json().token;
@@ -470,6 +470,35 @@ describe("US-H1.3/AC5 permission matrix: routes outside a workspace", () => {
     expect(await names((o) => hub.raw(withSession(sessions.outsider!, o)))).toEqual(["x"]);
     expect(await names((o) => hub.raw(bearer(tokens.viewer!, o)))).toEqual(["w"]);
     expect(await names((o) => hub.app.inject(o))).toEqual(expect.arrayContaining(["w", "x"]));
+  });
+});
+
+/** H13.2: the only non-public endpoints a shared-only token calls: a new one must be added here on purpose. */
+const SHARED_ONLY = [
+  "API-AUTH-ME", "API-WORKSPACE-LIST", "API-BRAND-GET", "API-GUIDE-TREE", "API-GUIDE-GET", "API-GUIDE-ENDPOINTS", "API-GUIDE-LINKS",
+  "API-GUIDE-ASSET", "API-APIREF-LIST", "API-APIREF-GET", "API-APIREF-SPEC", "API-PAGE-MARKDOWN", "API-LLMS-TXT", "API-SEARCH-QUERY",
+  "API-MCP-ENDPOINT",
+];
+
+describe("H13.2 permission matrix: a shared-only token", () => {
+  it("UC-001/RULE-02: an owner's shared-only token calls the reading endpoints of the list; every other one answers 403", async () => {
+    // The guide base and the API api are shared with a group the owner is in.
+    const setup: InjectOptions[] = [
+      { method: "PUT", url: `/api/groups/${groupId}/members/owner@hub.test` },
+      { method: "PUT", url: "/api/workspaces/w/audience", payload: { page: "base", audience: "groups", groups: [groupId] } },
+      { method: "PUT", url: "/api/workspaces/w/audience", payload: { api: "api", audience: "groups", groups: [groupId] } },
+    ];
+    for (const opts of setup) {
+      const res = await hub.app.inject(opts);
+      expect(res.statusCode, res.body).toBe(200);
+    }
+    const token = await mint(sessions.owner!, "w", "reader");
+
+    const routes = [...WORKSPACE_ROUTES, ...ACCOUNT_ROUTES].filter((r) => ACCESS[r.id] !== "public");
+    const want = Object.fromEntries([...routes.map((r) => [r.id, 403]), ...SHARED_ONLY.map((id) => [id, 200])]);
+    const got: Record<string, number> = {};
+    for (const route of routes) got[route.id] = (await hub.raw(bearer(token, route.req(++n)))).statusCode;
+    expect(got).toEqual(want);
   });
 });
 

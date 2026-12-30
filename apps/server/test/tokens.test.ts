@@ -93,3 +93,44 @@ describe("US-H1.3/AC6 API tokens", () => {
     expect((await hub.raw(bearer(token, read()))).statusCode).toBe(401);
   });
 });
+
+describe("H13.1 shared-only tokens (API-TOKEN-CREATE)", () => {
+  const tokensOf = async (who: Session) => (await hub.raw(withSession(who, { method: "GET", url: "/api/tokens" }))).json().tokens;
+
+  it("UC-001/AC9: a workspace that shares nothing with the user answers as a missing one, and no token is made", async () => {
+    // Bob is in no group and not a member of third.
+    const hidden = await create({ workspace: "third", role: "reader" });
+    const missing = await create({ workspace: "nope", role: "reader" });
+    expect(hidden.statusCode, hidden.body).toBe(404);
+    expect(hidden.json()).toEqual({ error: "no workspace third" });
+    expect(missing.statusCode, missing.body).toBe(404);
+    expect(missing.json()).toEqual({ error: "no workspace nope" });
+    expect(await tokensOf(bob)).toEqual([]);
+  });
+
+  it("UC-001/AC9: a group reader gets a shared-only token and is refused any role", async () => {
+    const ok = async (opts: InjectOptions, code: number) => {
+      const res = await hub.app.inject(opts);
+      if (res.statusCode !== code) throw new Error(`${res.statusCode} ${res.body}`);
+      return res;
+    };
+    const user = await addUser(hub, "pat@hub.test");
+    const group = (await ok({ method: "POST", url: "/api/groups", payload: { name: "Partners" } }, 201)).json().id as string;
+    await ok({ method: "PUT", url: `/api/groups/${group}/members/${user.email}` }, 200);
+    await ok({ method: "PUT", url: "/api/workspaces/w/guides/intro", headers: { "content-type": "text/markdown", "if-none-match": "*" }, payload: "# Intro\n" }, 201);
+    await ok({ method: "PUT", url: "/api/workspaces/w/audience", payload: { page: "intro", audience: "groups", groups: [group] } }, 200);
+    const pat = await login(hub.raw, user.email, user.password);
+    const ask = (role: string) => hub.raw(withSession(pat, { method: "POST", url: "/api/tokens", payload: { workspace: "w", role } }));
+
+    for (const role of ["viewer", "editor", "owner"]) {
+      const res = await ask(role);
+      expect(res.statusCode, `${role}: ${res.body}`).toBe(403);
+    }
+    expect(await tokensOf(pat)).toEqual([]);
+
+    const made = await ask("reader");
+    expect(made.statusCode, made.body).toBe(201);
+    expect(made.json()).toMatchObject({ workspace: "w", role: "reader", token: expect.stringMatching(/^bph_/) });
+    expect(await tokensOf(pat)).toEqual([expect.objectContaining({ id: made.json().id, workspace: "w", role: "reader" })]);
+  });
+});
