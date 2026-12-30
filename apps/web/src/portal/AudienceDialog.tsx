@@ -2,7 +2,8 @@
 // Members, Members and these groups (a group picker) or Public, which is disabled with the reason while HUB_PUBLIC_DOCS
 // is off; the line on top says where the audience in force comes from. Read-only below HUB_PUBLISH_ROLE.
 // Opened from the ⋯ menu of a page or category. US-H5.5/AC5: a public page's URL with Copy, and the slug of a page,
-// folder or API. Calls: API-AUDIENCE-GET, API-AUDIENCE-SET, API-GROUP-LIST, API-PAGE-SLUG-SET.
+// folder or API. US-H12.3/AC5: of all guides too, from SCR-MANAGE-CONTENT: before Public is saved it says how many pages
+// become public. Calls: API-AUDIENCE-GET, API-AUDIENCE-SET, API-GROUP-LIST, API-PAGE-SLUG-SET.
 import { useEffect, useState, type FormEvent } from "react";
 import * as hub from "../api";
 import { Screen } from "../Screen";
@@ -13,6 +14,7 @@ export const AUDIENCE_LABEL: Record<Audience, string> = { members: "Members", gr
 
 export function targetLabel(t: Target): string {
   switch (t.type) {
+    case "guides": return "all guides";
     case "page": return `page ${t.path}`;
     case "folder": return `folder ${t.path}`;
     case "api": return `API ${t.api}`;
@@ -26,8 +28,8 @@ const settingText = (s: AudienceSetting): string =>
 
 const PUBLIC_OFF = "Public docs are off on this hub: an org admin turns them on with HUB_PUBLIC_DOCS=on.";
 
-/** US-H5.5: a page, folder or API takes a slug; a tag folder or an endpoint doesn't. */
-const slugTargetOf = (t: AudienceTarget): SlugTarget | undefined => ("tag" in t || "endpoint" in t ? undefined : t);
+/** US-H5.5: a page, folder or API takes a slug; a tag folder, an endpoint or all guides don't. */
+const slugTargetOf = (t: AudienceTarget): SlugTarget | undefined => ("tag" in t || "endpoint" in t || "guides" in t ? undefined : t);
 
 export function AudienceDialog({ ws, target, title, onClose, onSaved }: {
   ws: string;
@@ -143,7 +145,7 @@ export function AudienceDialog({ ws, target, title, onClose, onSaved }: {
               )}
               <fieldset disabled={readOnly || busy}>
                 <legend>Audience</legend>
-                {radio("inherit", "Inherit from the parent")}
+                {radio("inherit", "guides" in target ? "Not set: members only" : "Inherit from the parent")}
                 {radio("members", "Members of the workspace")}
                 {radio("groups", "Members and these groups")}
                 {choice === "groups" && (
@@ -163,6 +165,11 @@ export function AudienceDialog({ ws, target, title, onClose, onSaved }: {
                 )}
                 {radio("public", "Public — anyone, signed out too", !v.publicDocs)}
                 {!v.publicDocs && <p className="muted small">{PUBLIC_OFF}</p>}
+                {choice === "public" && v.effective.audience !== "public" && v.pages !== undefined && (
+                  <p className="small" role="status">
+                    {`${v.pages} ${v.pages === 1 ? "page becomes" : "pages become"} public when you save, and so does every page added later. A page or folder with its own audience keeps it.`}
+                  </p>
+                )}
               </fieldset>
               {readOnly && <p className="muted small">Only someone with the publishing role in this workspace changes who reads it.</p>}
             </>

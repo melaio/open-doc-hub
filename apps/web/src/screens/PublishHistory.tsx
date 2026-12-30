@@ -15,10 +15,11 @@ export function whoOf(user: api.PublishEntry["user"]): string {
   return `${user.name || user.email}${user.disabled ? " (offboarded)" : ""}`;
 }
 
-/** What changed: the site, a guide page or folder, an API, one of its tag folders or endpoints. */
+/** What changed: the site, all guides, a guide page or folder, an API, one of its tag folders or endpoints. */
 export function targetOf(t: Record<string, string>): string {
   switch (t.type) {
     case "site": return "Public site";
+    case "guides": return "All guides";
     case "page": return `Page ${t.path}`;
     case "folder": return `Folder ${t.path}`;
     case "api": return `API ${t.api}`;

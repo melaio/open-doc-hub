@@ -63,9 +63,10 @@ export async function resolveGuideLinks(ws: string, page: string, hrefs: string[
 export type Audience = "members" | "groups" | "public";
 export type AudienceChoice = Audience | "inherit";
 /** What an audience is set on, as the request names it. */
-export type AudienceTarget = { page: string } | { folder: string } | { api: string } | { api: string; tag: string } | { api: string; endpoint: string };
+export type AudienceTarget = { guides: "all" } | { page: string } | { folder: string } | { api: string } | { api: string; tag: string } | { api: string; endpoint: string };
 /** The same target as the hub answers it. */
 export type Target =
+  | { type: "guides" }
   | { type: "page" | "folder"; path: string }
   | { type: "api"; api: string }
   | { type: "tag" | "endpoint"; api: string; path: string };
@@ -75,10 +76,11 @@ export interface PageSlug { slug: string; own: boolean }
 /**
  * own: set on the target (null: inherits); from: where the effective one comes from (null: the default, members).
  * US-H5.5: slug (pages, folders, APIs) and the page's public URL (null where there is none).
+ * US-H12.3: pages: on all guides, how many pages take their audience.
  */
 export interface AudienceView {
   target: Target; own: AudienceSetting | null; effective: AudienceSetting; from: Target | null; publicDocs: boolean; canSet: boolean;
-  slug?: PageSlug | null; url?: string | null;
+  slug?: PageSlug | null; url?: string | null; pages?: number;
 }
 /** What a slug is set on. */
 export type SlugTarget = { page: string } | { folder: string } | { api: string };

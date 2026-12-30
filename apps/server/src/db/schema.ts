@@ -287,6 +287,8 @@ export const gitSources = sqliteTable("git_sources", {
   updatedAt: text("updated_at").notNull(),
   /** US-H7.6/AC2: the secret API-SOURCE-WEBHOOK checks a push's signature with, sealed like the token (key_id). */
   webhookSecret: text("webhook_secret"),
+  /** US-H12.4: 1 while the guides are read only in the hub; 0, or null on a source attached before it: editable. */
+  readOnly: integer("read_only"),
 });
 
 // US-H7.6/AC6: a workspace's git sync events (the attach and each pull); SCR-MANAGE-SOURCES shows the last 20, older ones
@@ -585,6 +587,7 @@ const pgGitSources = pgTable("git_sources", {
   attachedAt: pgText("attached_at"),
   updatedAt: pgText("updated_at").notNull(),
   webhookSecret: pgText("webhook_secret"),
+  readOnly: pgInteger("read_only"),
 });
 
 const pgGitSyncEvents = pgTable("git_sync_events", {
@@ -869,7 +872,8 @@ export const DDL = [
     attached_by text,
     attached_at text,
     updated_at text NOT NULL,
-    webhook_secret text
+    webhook_secret text,
+    read_only integer
   )`,
   // US-H7.6/AC6: the git sync events, the same statement on SQLite and Postgres.
   `CREATE TABLE IF NOT EXISTS git_sync_events (
@@ -991,4 +995,6 @@ export const ADDED_COLUMNS: readonly { table: string; column: string; type: stri
   { table: "comment_threads", column: "resolved_at", type: "text" },
   // US-H7.6/AC2: the webhook's secret, on a git_sources table made by US-H7.5.
   { table: "git_sources", column: "webhook_secret", type: "text" },
+  // US-H12.4/AC6: null on the sources attached before it, which stay editable.
+  { table: "git_sources", column: "read_only", type: "integer" },
 ];

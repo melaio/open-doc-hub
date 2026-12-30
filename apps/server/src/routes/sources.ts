@@ -21,7 +21,9 @@ export const sourceRoutes: FastifyPluginAsync<{ sources: GitSources }> = async (
     sources.test(req.params.ws, req.body));
 
   // API-SOURCE-SET — the same and confirm: clones the branch into the guides folder (AC2); 409 with the pages already there
-  // unless confirm, which moves them to the trash; 400 on a refused URL or host, 413 over HUB_GIT_MAX_MB (AC4)
+  // unless confirm, which moves them to the trash; 400 on a refused URL or host, 413 over HUB_GIT_MAX_MB (AC4).
+  // US-H12.4: readOnly, with the rest or on its own for the attached repo: guide writes then answer 409 with `repository`;
+  // turning it on answers 409 with `unpushed` while the hub has commits to push
   app.put<{ Params: At; Body: unknown }>(BASE, { config: { apiId: "API-SOURCE-SET" } }, async (req) =>
     sources.set(req.params.ws, req.body, principalOf(req).user.id));
 

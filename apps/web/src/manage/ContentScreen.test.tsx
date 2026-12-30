@@ -1,6 +1,7 @@
 // US-H7.2 — SCR-MANAGE-CONTENT through the app's routes, against a mocked hub (fetch) that keeps the files: the tree, the
 // editor and the preview (AC1), the frontmatter panel (AC2), stale saves and unsaved changes (AC3), create, rename, drag
-// and delete (AC4, AC5), and a viewer's read-only screen (AC6).
+// and delete (AC4, AC5), and a viewer's read-only screen (AC6). US-H12.4/AC3: an editor's screen on a git source that is
+// read only in the hub.
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { EditorView } from "@codemirror/view";
@@ -15,6 +16,8 @@ const INSTALL = "---\ntitle: Install\norder: 1\n---\n## Steps\n\nCall [the carts
 interface File { text: string; version: string; by: string }
 interface Call { method: string; path: string; body?: string; ifMatch?: string }
 let role: Role;
+/** API-SOURCE-GET's source: null while no repository is attached. */
+let source: { url: string; branch: string; readOnly: boolean } | null;
 let files: Record<string, File>;
 let calls: Call[];
 
@@ -44,6 +47,7 @@ async function hub(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
     "/api/workspaces": { workspaces: [{ name: "w", createdAt: "", role }] },
     "/api/workspaces/w/endpoints": { endpoints: [{ method: "GET", path: "/v1/carts", name: "Carts", collection: "c", file: "carts.json" }] },
     "/api/notifications": { unread: 0, notifications: [] },
+    "/api/workspaces/w/source": { source, deployKey: null },
   };
   if (pathname in fixed) return reply(200, fixed[pathname]);
   // US-H7.4/AC5: API-GUIDE-ASSET-UPLOAD puts the file in the page's assets/ folder.
@@ -105,6 +109,7 @@ async function choose(of: string, item: string): Promise<void> {
 beforeAll(() => import("./MarkdownEditor")); // the lazy bundle, so the first test doesn't wait for it
 beforeEach(() => {
   role = "editor";
+  source = null;
   calls = [];
   files = {
     "start/install": { text: INSTALL, version: "v1", by: "Me" },
@@ -346,5 +351,39 @@ describe("US-H7.2 SCR-MANAGE-CONTENT", () => {
     expect(screen.getByLabelText("Order")).toBeDisabled();
     for (const name of ["Save", "New page", "New folder", /^More actions/]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(within(await tree$()).getByRole("link", { name: "Usage" }).closest("[draggable=true]")).toBeNull();
+  });
+});
+
+describe("US-H12.4/AC3 SCR-MANAGE-CONTENT on a git source", () => {
+  it.each(["https://git.example.com/acme/docs.git", "git@git.example.com:acme/docs.git"])(
+    "read only (%s): an editor sees the pages without edit, new, move or delete, and why, with a link to the repository",
+    async (url) => {
+      source = { url, branch: "main", readOnly: true };
+      open();
+      const why = await screen.findByText(/read only in the hub/i);
+      expect(within(why).getByRole("link")).toHaveAttribute("href", expect.stringMatching(/^https:\/\/git\.example\.com\/acme\/docs(\.git)?$/));
+
+      expect(await within(await preview()).findByRole("heading", { name: "Steps" })).toBeInTheDocument();
+      const view = await editor();
+      expect(view.state.sliceDoc()).toBe(INSTALL);
+      expect(view.state.readOnly).toBe(true);
+      expect(screen.getByLabelText("Title")).toBeDisabled();
+      expect(screen.getByLabelText("Order")).toBeDisabled();
+      for (const name of ["Save", "New page", "New folder", /^More actions/]) expect(screen.queryByRole("button", { name })).toBeNull();
+      expect(within(await tree$()).getByRole("link", { name: "Usage" }).closest("[draggable=true]")).toBeNull();
+      // Audiences aren't in the repository: they are still set here (AC4).
+      expect(screen.getByRole("button", { name: "Who can read…" })).toBeInTheDocument();
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it("not read only: an editor edits as before and no reason shows", async () => {
+    source = { url: "https://git.example.com/acme/docs.git", branch: "main", readOnly: false };
+    open();
+    await type("More.\n");
+    await userEvent.click(save());
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New page" })).toBeInTheDocument();
+    expect(screen.queryByText(/read only in the hub/i)).toBeNull();
   });
 });

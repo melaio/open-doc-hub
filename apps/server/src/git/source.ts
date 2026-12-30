@@ -8,6 +8,7 @@
 // US-H7.7: each guide write is a commit by the hub user, pushed to the branch in the same turn of the queue; a push the
 // remote refuses as non-fast-forward is rebased and pushed again, a conflict answers 409 with both texts, and any other
 // failure keeps the commit for the next pull or save. Never a force push.
+// US-H12.4: a source may be read only in the hub: every guide write then answers 409 with the repository to edit instead.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { promises as dns } from "node:dns";
@@ -52,6 +53,8 @@ export interface SourceView {
   lastError: string | null;
   attachedAt: string | null;
   attachedBy: string | null;
+  /** US-H12.4: the guides are changed in the repository only. */
+  readOnly: boolean;
 }
 /** source: the attached repo, null while there is none; deployKey: the public half of the generated key, if any. */
 export interface SourceAnswer { source: SourceView | null; deployKey: string | null }
@@ -93,7 +96,7 @@ export interface SourceHooks {
   pulled(ws: string, pages: string[]): Promise<void>;
 }
 
-interface Input { url: string; host: string; branch?: string; folder: string | null; credential: CredentialKind; token?: string; confirm: boolean }
+interface Input { url: string; host: string; branch?: string; folder: string | null; credential: CredentialKind; token?: string; confirm: boolean; readOnly?: boolean }
 
 const now = () => new Date().toISOString();
 const bare = (host: string): string => host.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
@@ -168,10 +171,17 @@ export function remoteInputOf(body: unknown): Pick<Input, "url" | "host" | "cred
   return { url: remote.url, host: remote.host, credential: kind, token };
 }
 
+/** US-H12.4/AC1: absent is false, editable in the hub. */
+function readOnlyOf(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value !== "boolean") throw new HubError(400, "readOnly is true or false");
+  return value;
+}
+
 function inputOf(body: unknown): Input {
   const remote = remoteInputOf(body);
   const b = body as Record<string, unknown>;
-  return { ...remote, branch: branchOf(b.branch), folder: folderOf(b.folder), confirm: b.confirm === true };
+  return { ...remote, branch: branchOf(b.branch), folder: folderOf(b.folder), confirm: b.confirm === true, readOnly: readOnlyOf(b.readOnly) };
 }
 
 const viewOf = (r: Row): SourceView => ({
@@ -186,6 +196,7 @@ const viewOf = (r: Row): SourceView => ({
   lastError: r.lastError ?? null,
   attachedAt: r.attachedAt ?? null,
   attachedBy: r.attachedBy ?? null,
+  readOnly: r.readOnly === 1,
 });
 
 const isDir = (abs: string): Promise<boolean> => stat(abs).then((s) => s.isDirectory(), () => false);
@@ -202,6 +213,9 @@ async function countFiles(dir: string): Promise<number> {
 }
 
 const noSource = () => new HubError(404, "no git repository is attached to this workspace");
+/** US-H12.4/AC2: a guide write on a read-only source. */
+const readOnlySource = (url: string) =>
+  new HubError(409, `this workspace's guides are read only in the hub: change them in the repository ${url} instead`, { repository: url });
 export const newSecret = (): string => randomBytes(32).toString("hex");
 /** US-H7.6/AC2: where a git host sends the workspace's push events (API-SOURCE-WEBHOOK). */
 export const webhookPath = (ws: string): string => `/api/workspaces/${encodeURIComponent(ws)}/source/webhook`;
@@ -332,10 +346,12 @@ export class GitSources {
   /**
    * AC2 (API-SOURCE-SET): clones the branch into the guides folder. Pages already there answer 409 with their count unless
    * `confirm`: then they go to the trash (H3.2) once the clone is complete. A failing or too big clone (AC4: 413) leaves
-   * the guides folder as it was.
+   * the guides folder as it was. US-H12.4/AC1: `readOnly` on its own, with no url, changes the attached source.
    */
   async set(ws: unknown, body: unknown, user: string): Promise<SourceView> {
     const { id, name } = await this.workspace(ws);
+    const { url, readOnly } = (body ?? {}) as Record<string, unknown>;
+    if (url === undefined && readOnly !== undefined) return this.setReadOnly(id, name, readOnlyOf(readOnly));
     const input = inputOf(body);
     await this.checkHost(input.host);
     return this.queue.run(`git:${id}`, async () => {
@@ -388,6 +404,7 @@ export class GitSources {
         keyId: this.secrets.cipher.keyId,
         // US-H7.6/AC2: a new webhook secret on each attach.
         webhookSecret: this.secrets.sealSource(id, "webhook", newSecret()),
+        readOnly: input.readOnly ? 1 : 0,
         head,
         lastPullAt: at,
         lastPushAt: null,
@@ -401,6 +418,28 @@ export class GitSources {
       await this.event(id, "attach", "updated", head).catch(() => undefined);
       await this.hooks.changed().catch(() => undefined);
       return viewOf({ workspaceId: id, ...values });
+    });
+  }
+
+  /**
+   * US-H12.4/AC1: read only in the hub, or not, on the attached source. AC5: turning it on answers 409 with the number of
+   * the hub's commits that aren't pushed: they would be stuck in the hub. In the queue, so a write in progress ends first.
+   */
+  private setReadOnly(id: string, name: string, readOnly: boolean): Promise<SourceView> {
+    return this.queue.run(`git:${id}`, async () => {
+      const row = await this.row(id);
+      if (row?.state !== "attached") throw new HubError(400, "url is required: no git repository is attached to this workspace");
+      if (readOnly && row.readOnly !== 1) {
+        const unpushed = await this.unpushed(join(this.dataDir, name, GUIDES_DIR), row.branch);
+        if (unpushed) {
+          const commits = unpushed === 1 ? "1 commit that isn't" : `${unpushed} commits that aren't`;
+          throw new HubError(409, `the hub has ${commits} pushed to the repository yet: pull now to push, then make it read only`, { unpushed });
+        }
+      }
+      const g = this.t.gitSources;
+      const set = { readOnly: readOnly ? 1 : 0, updatedAt: now() };
+      await this.db.update(g).set(set).where(eq(g.workspaceId, id));
+      return viewOf({ ...row, ...set });
     });
   }
 
@@ -606,6 +645,8 @@ export class GitSources {
    * progress; without one it runs at once (the attach itself moves pages to the trash before the source is attached).
    * US-H7.7/AC1: what it changed is then committed and pushed in the same turn; AC6: with no repo, no git command runs. A
    * write made inside another one (API-GUIDE-CREATE's save) is in the queue already: it runs at once.
+   * US-H12.4/AC2: on a read-only source it answers 409 before anything is written. The setting is read in the queue, so a
+   * change of it asked before the write counts.
    */
   private async writing<T>(ws: string, task: () => Promise<T>, change?: (out: T) => GitChange | undefined): Promise<T> {
     const { workspaces: w, gitSources: g } = this.t;
@@ -613,6 +654,8 @@ export class GitSources {
     if (row?.state !== "attached") return task();
     const key = `git:${row.id}`;
     const job = async (): Promise<T> => {
+      const source = await this.row(row.id);
+      if (source?.state === "attached" && source.readOnly === 1) throw readOnlySource(source.url);
       const out = await task();
       const what = change?.(out);
       const git = what ? await this.commitPush(row.id, ws, what) : undefined;
@@ -772,9 +815,13 @@ export class GitSources {
   }
 
   /** US-H7.7: whether HEAD has commits the remote's branch, as last fetched or pushed, doesn't have. */
-  private async ahead(dir: string, branch: string): Promise<boolean> {
-    const n = await runGit(["rev-list", "--count", `refs/remotes/origin/${branch}..HEAD`], { cwd: dir }).catch(() => "1");
-    return n.trim() !== "0";
+  private ahead(dir: string, branch: string): Promise<boolean> {
+    return this.unpushed(dir, branch).then((n) => n > 0, () => true);
+  }
+
+  /** How many commits HEAD has that the remote's branch, as last fetched or pushed, doesn't have. */
+  private async unpushed(dir: string, branch: string): Promise<number> {
+    return Number((await runGit(["rev-list", "--count", `refs/remotes/origin/${branch}..HEAD`], { cwd: dir })).trim());
   }
 
   /** US-H7.7/AC1: the hub user as a commit's author; one with no email is `<name> <user-id@users.hub.invalid>`. */

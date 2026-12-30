@@ -5,24 +5,28 @@
 // page and its link is inserted (AC5).
 // US-H7.7: on a workspace with a git repo, a save the repository refused shows ConflictView (AC3), and a save that wasn't
 // pushed says so (AC4).
+// US-H12.3/AC5: "Who can read…" opens SCR-AUDIENCE-DIALOG for all the guides.
+// US-H12.4/AC3: on a git source that is read only in the hub nobody edits here, and a note links to the repository.
 // Calls: API-GUIDE-TREE, API-GUIDE-GET, API-GUIDE-SAVE, API-GUIDE-CREATE, API-GUIDE-MOVE, API-GUIDE-DELETE,
-// API-GUIDE-ENDPOINTS, API-GUIDE-LINKS, API-GUIDE-ASSET, API-GUIDE-ASSET-UPLOAD, API-WORKSPACE-LIST.
+// API-GUIDE-ENDPOINTS, API-GUIDE-LINKS, API-GUIDE-ASSET, API-GUIDE-ASSET-UPLOAD, API-WORKSPACE-LIST, API-SOURCE-GET.
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { Options } from "react-markdown";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { parseFrontmatter } from "@beepost-hub/odf/frontmatter";
-import { ApiError, enc } from "../api";
+import { ApiError, enc, getSource } from "../api";
 import { PlusIcon } from "../Icon";
 import { Markdown } from "../Markdown";
 import {
   createGuide, deleteGuide, deleteGuideFolder, getGuide, getGuideTree, listEndpoints, moveGuide, saveGuide, uploadGuideAsset, type Guide,
   type GuideConflict, type GuideNode, type GuideSaved,
 } from "../portal/api";
+import { AudienceDialog } from "../portal/AudienceDialog";
 import { components } from "../portal/GuideDetail";
 import { endpointKey, guideMarkdown } from "../portal/markdown";
 import type { MoreItem } from "../portal/MoreMenu";
 import { useGuideLinks } from "../portal/useGuideLinks";
 import { Screen } from "../Screen";
+import { repoWebUrl } from "../specs/links";
 import { atLeast, messageOf, useLoad, useWorkspace } from "../util";
 import { ConflictView, conflictOf } from "./ConflictView";
 import { childOf, ContentTree, contentUrl, nameOf, parentOf } from "./ContentTree";
@@ -37,16 +41,32 @@ const SAVE_FIRST = "Save or undo your changes to the open page first.";
 /** US-H7.7/AC4: the push error of a save that was committed but not pushed; undefined when it was pushed (or no repo). */
 const unpushed = (s: GuideSaved): string | undefined => (s.git && !s.git.pushed ? s.git.error ?? "the push failed" : undefined);
 
+/** US-H12.4/AC3: why the pages can't be edited here, and where they are. */
+function ReadOnlyNote({ url }: { url: string }) {
+  const href = repoWebUrl(url);
+  return (
+    <p className="muted" role="note">
+      Read only in the hub: these pages are changed in their git repository, {href ? <a href={href} target="_blank" rel="noreferrer">{href}</a> : <code>{url}</code>}.
+    </p>
+  );
+}
+
 export function ContentScreen() {
   const { ws = "", "*": path = "" } = useParams();
   const navigate = useNavigate();
   const workspace = useWorkspace(ws);
-  const canEdit = atLeast(workspace.data?.role, "editor");
+  const isEditor = atLeast(workspace.data?.role, "editor");
+  const git = useLoad(() => getSource(ws), [ws]);
+  // Nothing to edit with shows until the source is known. When it can't be read, the hub still refuses a write itself.
+  const gitKnown = git.data !== undefined || git.error !== undefined;
+  const readOnly = git.data?.source?.readOnly ? git.data.source : undefined;
+  const canEdit = isEditor && gitKnown && !readOnly;
   const tree = useLoad(() => getGuideTree(ws), [ws]);
   const endpoints = useLoad(() => listEndpoints(ws), [ws]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [audience, setAudience] = useState(false);
   useUnsaved(dirty);
   useEffect(() => setError(undefined), [ws, path]);
 
@@ -118,8 +138,13 @@ export function ContentScreen() {
           <h1>Content</h1>
           <p className="muted">The guide pages of this workspace.</p>
         </div>
-        <Link className="btn" to={`/w/${enc(ws)}/guides`}>Open the guides</Link>
+        <div className="inline">
+          {isEditor && <button type="button" className="btn" onClick={() => setAudience(true)}>Who can read…</button>}
+          <Link className="btn" to={`/w/${enc(ws)}/guides`}>Open the guides</Link>
+        </div>
       </div>
+      {audience && <AudienceDialog ws={ws} target={{ guides: "all" }} title="all guides" onClose={() => setAudience(false)} onSaved={tree.reload} />}
+      {readOnly && <ReadOnlyNote url={readOnly.url} />}
       {[workspace.error, tree.error, error].map((e, i) => e && <p key={i} className="error" role="alert">{e}</p>)}
       <div className="content">
         <div>
@@ -143,7 +168,7 @@ export function ContentScreen() {
         {!path && tree.data && (
           <p className="muted">{tree.data.tree.length ? "Pick a page to open it." : "This workspace has no guides yet."}</p>
         )}
-        {path && workspace.data && (
+        {path && workspace.data && gitKnown && (
           <PageEditor
             key={`${ws}/${path}`}
             ws={ws}
@@ -227,7 +252,7 @@ function PageEditor({ ws, path, canEdit, known, onDirty, onSaved }: EditorProps)
         // US-H7.7/AC3: the hub now holds the repository's version: the resolved text is saved on it.
         setConflict(clash);
         if (clash.remote !== null && clash.version !== null) setPage({ ...on, text: clash.remote, version: clash.version });
-      } else if (e instanceof ApiError && e.status === 409) {
+      } else if (e instanceof ApiError && e.status === 409 && e.body.repository === undefined) {
         await getGuide(ws, path).then(setTheirs, (failed: unknown) => setError(messageOf(failed)));
       } else {
         setError(messageOf(e));

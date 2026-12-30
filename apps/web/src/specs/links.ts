@@ -35,15 +35,21 @@ export const specName = (path: string): string => path.replace(/^specs\//, "");
 export const specPageUrl = (ws: string, repo: string, path: string, branch = ""): string =>
   `/w/${enc(ws)}/specs/${enc(repo)}/${encodePath(path)}${onBranch(branch)}`;
 
-/** The repository's files on its forge, from its https://, ssh:// or user@host:path URL. */
-function blobUrl(url: string): string | undefined {
+/** The repository's page on its forge, from its https://, ssh:// or user@host:path URL. */
+export function repoWebUrl(url: string): string | undefined {
   const m = /^(?:https:\/\/|ssh:\/\/(?:[^@/]+@)?)([^/]+)\/(.+)$/.exec(url) ?? /^(?:[^@/:]+@)?([^/:]+):(.+)$/.exec(url);
   if (!m) return undefined;
   // An ssh port is not the web's.
   const host = url.startsWith("https://") ? m[1]! : m[1]!.replace(/:\d+$/, "");
   const path = m[2]!.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
+  return `https://${host}/${path}`;
+}
+
+/** The repository's files on its forge. */
+function blobUrl(url: string): string | undefined {
+  const repo = repoWebUrl(url);
   // A host that isn't named after GitHub is taken for a self-managed GitLab.
-  return `https://${host}/${path}/${/github/i.test(host) ? "" : "-/"}blob`;
+  return repo && `${repo}/${/^https:\/\/[^/]*github/i.test(repo) ? "" : "-/"}blob`;
 }
 
 /** Where a link leads: Markdown under specs/ opens in the hub, any other file on the forge; undefined: nowhere. */

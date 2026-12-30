@@ -1,10 +1,11 @@
 // US-H5.2/AC5 — SCR-AUDIENCE-DIALOG against a mocked hub (fetch): where an inherited audience comes from, Public
 // disabled with the reason while public docs are off, the group picker and Save, read-only below the publish role; and
-// the guide tree's audience marks and a folder's ⋯ menu.
+// the guide tree's audience marks and a folder's ⋯ menu. US-H12.3/AC5: the audience of all guides, from SCR-MANAGE-CONTENT.
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ContentScreen } from "../manage/ContentScreen";
 import type { GuideNode } from "./api";
 import { AudienceDialog } from "./AudienceDialog";
 import { SideTree } from "./SideTree";
@@ -29,6 +30,9 @@ async function hub(input: RequestInfo | URL, init: RequestInit = {}): Promise<Re
   calls.push({ method, url: `${url.pathname}${url.search}`, body });
   if (url.pathname === "/api/groups") return reply(200, { groups: [{ id: "g1", name: "Partners" }, { id: "g2", name: "Support" }] });
   if (url.pathname === "/api/workspaces/w/audience" && method === "GET") return reply(200, VIEW());
+  if (url.pathname === "/api/workspaces") return reply(200, { workspaces: [{ name: "w", createdAt: "", role: "owner" }] });
+  if (url.pathname === "/api/workspaces/w/endpoints") return reply(200, { endpoints: [] });
+  if (url.pathname === "/api/workspaces/w/guides" && method === "GET") return reply(200, { tree: [{ kind: "page", path: "top", title: "Top" }], audiences: {} });
   if (url.pathname === "/api/workspaces/w/audience" && method === "PUT") {
     return reply(200, { ...VIEW(), own: { audience: "groups", groups: [{ id: "g1", name: "Partners" }] }, canSet: true });
   }
@@ -150,5 +154,59 @@ describe("US-H5.2 SCR-AUDIENCE-DIALOG", () => {
     await user.click(screen.getByRole("button", { name: "More actions for Billing" }));
     await user.click(screen.getByRole("menuitem", { name: "Who can read…" }));
     expect(open).toHaveBeenLastCalledWith({ api: "api" }, "Billing");
+  });
+});
+
+describe("US-H12.3 the audience of all guides", () => {
+  /** API-AUDIENCE-GET for { guides: "all" }, not set yet, with `pages` pages that follow it. */
+  const allGuides = (pages: number) => ({
+    target: { type: "guides" }, own: null, effective: { audience: "members", groups: [] }, from: null, publicDocs: true, slug: null, url: null, pages,
+  });
+
+  it("AC5: choosing Public says how many pages become public before it is saved", async () => {
+    extra = allGuides(3);
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<AudienceDialog ws="w" target={{ guides: "all" }} title="all guides" onClose={onClose} />);
+    await user.click(await screen.findByLabelText("Members of the workspace"));
+    expect(calls[0]).toMatchObject({ method: "GET", url: "/api/workspaces/w/audience?guides=all" });
+    expect(screen.queryByText(/become public/)).toBeNull();
+    expect(screen.queryByLabelText("Slug")).toBeNull();
+
+    await user.click(screen.getByLabelText(/^Public/));
+    expect(screen.getByText(/3 pages become public/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(calls).toContainEqual({ method: "PUT", url: "/api/workspaces/w/audience", body: { guides: "all", audience: "public" } });
+  });
+
+  it("AC5: one page is counted as one", async () => {
+    extra = allGuides(1);
+    const user = userEvent.setup();
+    render(<AudienceDialog ws="w" target={{ guides: "all" }} title="all guides" onClose={() => undefined} />);
+    await user.click(await screen.findByLabelText(/^Public/));
+    expect(screen.getByText(/1 page becomes public/)).toBeInTheDocument();
+  });
+
+  it("AC5: SCR-MANAGE-CONTENT opens the dialog for all guides, and shows the tree's new marks once it is saved", async () => {
+    extra = allGuides(3);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/w/w/manage/content"]}>
+        <Routes><Route path="/w/:ws/manage/content/*" element={<ContentScreen />} /></Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("link", { name: "Top" });
+    await user.click(await screen.findByRole("button", { name: /who can read/i }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Who can read all guides" }));
+    await user.click(await dialog.findByLabelText(/^Public/));
+    expect(dialog.getByText(/3 pages become public/)).toBeInTheDocument();
+    const trees = () => calls.filter((c) => c.method === "GET" && c.url === "/api/workspaces/w/guides").length;
+    const before = trees();
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls).toContainEqual({ method: "PUT", url: "/api/workspaces/w/audience", body: { guides: "all", audience: "public" } });
+    await vi.waitFor(() => expect(trees()).toBeGreaterThan(before));
   });
 });

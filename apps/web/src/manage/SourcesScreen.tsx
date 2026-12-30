@@ -3,7 +3,7 @@
 // whose OpenAPI document they import (SCR-COLLECTION-IMPORT-OPENAPI). US-H7.6: editors pull the repository now, owners
 // copy its webhook, everyone sees its last sync events. (API-SOURCE-GET, API-SOURCE-KEY, API-SOURCE-TEST, API-SOURCE-SET,
 // API-SOURCE-DELETE, API-SOURCE-PULL, API-SOURCE-WEBHOOK-GET, API-SOURCE-EVENTS, API-WORKSPACE-LIST, API-COLLECTION-LIST,
-// API-COLLECTION-CREATE)
+// API-COLLECTION-CREATE) US-H12.4/AC1: owners make the repository read only in the hub, when attaching it and later.
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import * as api from "../api";
@@ -40,6 +40,8 @@ function SourceDetails({ source }: { source: api.GitSource }) {
       <dd>{when(source.lastPullAt)}</dd>
       <dt>Last push</dt>
       <dd>{when(source.lastPushAt)}</dd>
+      <dt>Editing</dt>
+      <dd>{source.readOnly ? "in the repository only" : "in the hub and in the repository"}</dd>
       {source.lastError && (
         <>
           <dt>Last error</dt>
@@ -47,6 +49,19 @@ function SourceDetails({ source }: { source: api.GitSource }) {
         </>
       )}
     </dl>
+  );
+}
+
+/** US-H12.4/AC1: the setting, in the attach form and on the attached repository. */
+function ReadOnlyBox({ checked, disabled, onChange }: { checked: boolean; disabled?: boolean; onChange(on: boolean): void }) {
+  return (
+    <div>
+      <label>
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        Read only in the hub
+      </label>
+      <p className="muted small">Nobody edits the pages here: they change in the repository, for example through pull requests.</p>
+    </div>
   );
 }
 
@@ -131,6 +146,21 @@ function AttachedSource({ ws, source, owner, editor, onChanged }: { ws: string; 
     }
   }
 
+  /** US-H12.4/AC5: refused, with how many, while the hub has commits that aren't pushed. */
+  async function setReadOnly(on: boolean) {
+    setBusy(true);
+    setError(undefined);
+    setNote(undefined);
+    try {
+      await api.setSourceReadOnly(ws, on);
+      onChanged();
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function detach() {
     if (!window.confirm("Detach this repository? Its files stay as plain guides; the hub no longer pulls or pushes.")) return;
     setBusy(true);
@@ -148,6 +178,7 @@ function AttachedSource({ ws, source, owner, editor, onChanged }: { ws: string; 
   return (
     <>
       <SourceDetails source={source} />
+      {owner && <ReadOnlyBox checked={source.readOnly} disabled={busy} onChange={(on) => void setReadOnly(on)} />}
       {editor && <button type="button" className="btn primary" disabled={busy} onClick={() => void pullNow()}>Pull now</button>}
       {owner && <button type="button" className="btn danger" disabled={busy} onClick={() => void detach()}>Detach repository</button>}
       {note && <p className="small" role="status">{note}</p>}
@@ -169,6 +200,7 @@ function AttachForm({ ws, deployKey, onChanged }: { ws: string; deployKey: strin
   const [folder, setFolder] = useState("");
   const [credential, setCredential] = useState<api.GitCredential>("none");
   const [token, setToken] = useState("");
+  const [readOnly, setReadOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [note, setNote] = useState<string>();
@@ -181,6 +213,7 @@ function AttachForm({ ws, deployKey, onChanged }: { ws: string; deployKey: strin
     ...(folder.trim() ? { folder: folder.trim() } : {}),
     ...(credential === "token" && token ? { token } : {}),
     ...(confirm ? { confirm: true } : {}),
+    ...(readOnly ? { readOnly: true } : {}),
   });
 
   async function step(task: () => Promise<void>) {
@@ -262,6 +295,7 @@ function AttachForm({ ws, deployKey, onChanged }: { ws: string; deployKey: strin
           <button type="button" className="btn" disabled={busy} onClick={() => void newKey()}>{deployKey ? "Generate a new key" : "Generate a deploy key"}</button>
         </div>
       )}
+      <ReadOnlyBox checked={readOnly} onChange={setReadOnly} />
       <div>
         <button type="button" className="btn" disabled={busy || !url.trim()} onClick={() => void test()}>Test access</button>
         <button className="btn primary" disabled={busy || !url.trim()}>Attach repository</button>

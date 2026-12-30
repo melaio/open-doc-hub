@@ -8,6 +8,9 @@
 // site answers 404 while HUB_PUBLIC_DOCS is off, when its workspace is missing or trashed, or when nothing in it is
 // public (AC2, AC6); a private page answers the 404 of a missing one. Responses are cached for 60 s and set no cookie
 // (AC4); with HUB_PUBLIC_RATE_LIMIT set, one IP gets that many requests a minute, then 429 (AC5).
+// US-H12.1: a site's languages (storage/languages.ts) come from the tree its visitors see, so a private translation is
+// in no list, alternate or sitemap; `/<site>` leads to the browser's language.
+// US-H12.2: a page's HTML holds its text and links to the site's public pages (routes/pagehtml.ts).
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { parseFrontmatter } from "@beepost-hub/odf";
 import type { RefNode } from "@beepost-hub/openapi";
@@ -16,13 +19,15 @@ import { plainOf, type SearchService } from "../search";
 import type { ApiPage, ApiRefStore } from "../storage/apiref";
 import type { AudienceStore, Sight } from "../storage/audience";
 import { HubError } from "../storage/errors";
-import { guideAssetPath, guidePath, type GuideStore } from "../storage/guides";
+import { guideAssetPath, guidePath, type GuideNode, type GuideStore } from "../storage/guides";
 import type { InsightStore } from "../storage/insights";
+import { languagesOf, preferredLanguage, translationsOf } from "../storage/languages";
 import { apiLinkKey, linksOf } from "../storage/linkcheck";
 import { tagOf } from "../storage/store";
 import type { BrandStore } from "../storage/brand";
 import { RESERVED_SLUGS, siteApiUrl, siteEndpointUrl, siteUrl, type SlugStore } from "../storage/slugs";
 import { endpointsOf, guidePages, label, pageOf, type PageRef } from "./markdown";
+import { pageHtml, type SiteLink } from "./pagehtml";
 
 /** First path segments that are the app's own, never a site (US-H5.5/AC1: never a site slug either). */
 export const RESERVED_SITES: ReadonlySet<string> = RESERVED_SLUGS;
@@ -95,8 +100,15 @@ export function isSitePath(path: string): boolean {
   return !!first && !RESERVED_SITES.has(first.toLowerCase());
 }
 
-/** AC1: a page's HTML head; US-H5.5/AC4: with its canonical URL. */
-export interface SiteHead { title: string; description: string; canonical: string }
+/** US-H12.1/AC5: a page in one language: the language's tag and the page's URL. */
+export interface Alternate { lang: string; url: string }
+/**
+ * AC1: a page's HTML head; US-H5.5/AC4: with its canonical URL; US-H12.1/AC5: with its language and its alternates
+ * (itself and its public translations), for a page in a language. body: the HTML of its text (US-H12.2).
+ */
+export interface SiteHead { title: string; description: string; canonical: string; body: string; lang?: string; alternates?: Alternate[] }
+/** Where a site path leads instead; byLanguage: chosen by the visitor's Accept-Language (US-H12.1/AC6), so not for good. */
+export interface SiteRedirect { redirect: string; byLanguage?: boolean }
 
 /** A site as a public URL names it: its workspace, its current slug, the visitor's sight and whether `s` is an old slug. */
 export interface SiteAt { ws: string; site: string; sight: Sight; moved: boolean }
@@ -245,23 +257,77 @@ export class PublicSite {
     return this.deps.audiences.visibleGuides(ws, await this.deps.guides.tree(ws).catch(() => []), sight);
   }
 
+  /** The site's APIs with a public endpoint, each with its URL. */
+  async apis(at: SiteAt, links: SiteLinks) {
+    const out: { collection: string; title: string; version: string; category: string | null; slug: string; url: string }[] = [];
+    for (const a of await this.deps.apiref.list([at.ws])) {
+      const ops = await this.deps.audiences.visibleOps(at.ws, a.collection, at.sight).catch(() => new Set<string>());
+      const slug = links.apis.get(a.collection);
+      if (ops.size && slug) out.push({ collection: a.collection, title: a.title, version: a.version, category: a.category, slug, url: siteApiUrl(at.site, slug) });
+    }
+    return out;
+  }
+
+  /**
+   * US-H12.2/AC4: links to every public guide and API of the site; on an API's page to its public endpoints too, so each
+   * page is one or two links away and a big API is not listed on every page.
+   */
+  private async nav(at: SiteAt, tree: GuideNode[], links: SiteLinks, page?: PublicPage): Promise<SiteLink[]> {
+    const guides = guidePages(tree).flatMap((g) => {
+      const rest = links.guides.get(g.path);
+      return rest ? [{ title: g.title, url: siteUrl(at.site, rest) }] : [];
+    });
+    const slug = page?.kind === "api" ? links.apis.get(page.api.collection) : undefined;
+    const endpoints = page?.kind === "api" && slug
+      ? endpointsOf(page.tree).map((e) => ({ title: e.name, url: siteEndpointUrl(at.site, slug, e.method, e.path) }))
+      : [];
+    return [...guides, ...(await this.apis(at, links)).map(({ title, url }) => ({ title, url })), ...endpoints];
+  }
+
+  /** US-H12.1/AC5: the alternates of a guide page of the site, by guide path; none for a page in no language. */
+  alternates(at: SiteAt, base: string, tree: GuideNode[], links: SiteLinks): (path: string) => Alternate[] {
+    const languages = languagesOf(tree);
+    const pages = new Set(guidePages(tree).map((g) => g.path));
+    return (path) => translationsOf(languages, pages, path).flatMap((t) => {
+      const rest = links.guides.get(t.path);
+      return rest ? [{ lang: t.tag, url: `${base}${siteUrl(at.site, rest)}` }] : [];
+    });
+  }
+
   /**
    * AC1: the HTML head of a site path (`<site>/<page path>`): the page's title, description and canonical URL
-   * (US-H5.5/AC4); a redirect for an old site or page URL (AC3); null for the 404 of a private or missing page or site.
+   * (US-H5.5/AC4), and its text (US-H12.2); a redirect for an old site or page URL (AC3), and from the site itself to the
+   * first page of the language `accept` (Accept-Language) asks for (US-H12.1/AC6); null for the 404 of a private or
+   * missing page or site.
    * Call it for site paths only (isSitePath).
    */
-  async head(path: string, origin: string): Promise<SiteHead | { redirect: string } | null> {
+  async head(path: string, origin: string, accept?: string): Promise<SiteHead | SiteRedirect | null> {
     const parts = path.replace(/^\/+|\/+$/g, "").split("/");
     try {
       const at = await this.siteOf(parts[0]!);
       const rest = parts.slice(1).join("/");
       if (!rest) {
         if (at.moved) return { redirect: siteUrl(at.site) };
-        return { title: at.site, description: `The public docs of ${at.site}.`, canonical: `${this.base(origin)}${siteUrl(at.site)}` };
+        const [tree, links] = await Promise.all([this.guideTree(at.ws, at.sight), this.links(at.ws)]);
+        const language = preferredLanguage(languagesOf(tree), accept);
+        const first = language && links.guides.get(language.first);
+        if (first) return { redirect: siteUrl(at.site, first), byLanguage: true };
+        const description = `The public docs of ${at.site}.`;
+        const body = pageHtml({ title: at.site, markdown: "", links: {} }, await this.nav(at, tree, links));
+        return { title: at.site, description, canonical: `${this.base(origin)}${siteUrl(at.site)}`, body };
       }
       const p = await this.page(at, rest);
       if (p.moved) return { redirect: p.page.url };
-      return { title: `${p.page.title} · ${at.site}`, description: p.page.description, canonical: `${this.base(origin)}${p.page.url}` };
+      const base = this.base(origin);
+      const canonical = `${base}${p.page.url}`;
+      const [tree, links] = await Promise.all([this.guideTree(at.ws, at.sight), this.links(at.ws)]);
+      const alternates = p.page.kind === "guide" ? this.alternates(at, base, tree, links)(p.page.path) : [];
+      const text = p.page.kind === "guide"
+        ? { markdown: p.page.body, links: await this.linkUrls(at, p.page.path, p.page.body) }
+        : { markdown: p.page.markdown.replace(/^# .*\n/, ""), links: {} };
+      const body = pageHtml({ title: p.page.title, ...text }, await this.nav(at, tree, links, p.page));
+      const lang = alternates.find((a) => a.url === canonical)?.lang;
+      return { title: `${p.page.title} · ${at.site}`, description: p.page.description, canonical, body, ...(lang ? { lang, alternates } : {}) };
     } catch (e) {
       if (e instanceof HubError && e.status < 500) return null;
       throw e;
@@ -306,7 +372,8 @@ export const publicRoutes: FastifyPluginAsync<PublicOptions> = async (app, { pub
     return out;
   };
 
-  // API-PUBLIC-TREE — the site's public guides with their URLs, and the APIs with a public endpoint (AC1)
+  // API-PUBLIC-TREE — the site's public guides with their URLs, and the APIs with a public endpoint (AC1). US-H12.1/AC1:
+  // and its languages, each with its first page's URL.
   app.get<{ Params: { site: string } }>("/api/public/:site", { config: { apiId: "API-PUBLIC-TREE" } }, async (req, reply) => {
     const at = await pub.siteOf(req.params.site);
     if (at.moved) return moved(reply, `/api/public/${enc(at.site)}`);
@@ -316,14 +383,10 @@ export const publicRoutes: FastifyPluginAsync<PublicOptions> = async (app, { pub
       const rest = links.guides.get(g.path);
       return rest ? [[g.path, siteUrl(at.site, rest)]] : [];
     }));
-    const apis: { collection: string; title: string; version: string; category: string | null; slug: string; url: string }[] = [];
-    for (const a of await apiref.list([at.ws])) {
-      const ops = await audiences.visibleOps(at.ws, a.collection, at.sight).catch(() => new Set<string>());
-      const slug = links.apis.get(a.collection);
-      if (ops.size && slug) apis.push({ collection: a.collection, title: a.title, version: a.version, category: a.category, slug, url: siteApiUrl(at.site, slug) });
-    }
+    const languages = languagesOf(guides).flatMap(({ tag, name, first }) => (pages[first] ? [{ tag, name, url: pages[first] }] : []));
+    const apis = await pub.apis(at, links);
     // US-H10.2/AC4: the site's brand, so a signed-out visitor sees its logo and colour.
-    return { site: at.site, guides, pages, apis, brand: brand ? await brand.get(at.ws) : null };
+    return { site: at.site, guides, pages, languages, apis, brand: brand ? await brand.get(at.ws) : null };
   });
 
   // API-PUBLIC-PAGE — ?path=<the page's path after /<site>/> (AC1, AC2); an old URL answers 301 (US-H5.5/AC3). A guide
@@ -355,10 +418,13 @@ export const publicRoutes: FastifyPluginAsync<PublicOptions> = async (app, { pub
   });
 
   // API-PUBLIC-SEARCH — ?q=…&scope=all|guides|api: the public pages and endpoints only, filtered in SQL (AC3)
-  app.get<{ Params: { site: string }; Querystring: { q?: unknown; scope?: unknown } }>("/api/public/:site/search", { config: { apiId: "API-PUBLIC-SEARCH" } }, async (req, reply) => {
+  // US-H12.1/AC3: &lang=<tag> leaves out the pages of the site's other languages; one the site doesn't have changes nothing
+  app.get<{ Params: { site: string }; Querystring: { q?: unknown; scope?: unknown; lang?: unknown } }>("/api/public/:site/search", { config: { apiId: "API-PUBLIC-SEARCH" } }, async (req, reply) => {
     const at = await pub.siteOf(req.params.site);
     if (at.moved) return moved(reply, `/api/public/${enc(at.site)}/search${queryOf(req)}`);
-    const answer = await search.answer(new Set(), { q: req.query.q, scope: req.query.scope, ws: at.ws }, await audiences.docsIn(at.ws, at.sight));
+    const languages = req.query.lang ? languagesOf(await pub.guideTree(at.ws, at.sight)).map((l) => l.tag) : [];
+    const others = languages.some((tag) => tag === req.query.lang) ? languages.filter((tag) => tag !== req.query.lang) : [];
+    const answer = await search.answer(new Set(), { q: req.query.q, scope: req.query.scope, ws: at.ws }, await audiences.docsIn(at.ws, at.sight), others);
     // US-H9.3/AC2: a public search that found nothing is counted too.
     if (insights && answer.total === 0) await insights.miss(at.ws, req.query.q).catch(() => undefined);
     const links = await pub.links(at.ws);
@@ -418,16 +484,19 @@ export const publicRoutes: FastifyPluginAsync<PublicOptions> = async (app, { pub
     return reply.type("application/xml; charset=utf-8").send(body);
   });
 
-  // API-PUBLIC-SITEMAP — `/<site>/sitemap.xml`: the canonical URL and last change of each public page (US-H5.5/AC4)
+  // API-PUBLIC-SITEMAP — `/<site>/sitemap.xml`: the canonical URL and last change of each public page (US-H5.5/AC4), with its
+  // translations (US-H12.1/AC5)
   app.get<{ Params: { site: string } }>("/api/public/:site/sitemap.xml", { config: { apiId: "API-PUBLIC-SITEMAP" } }, async (req, reply) => {
     const at = await pub.siteOf(req.params.site);
     if (at.moved) return moved(reply, `${siteUrl(at.site)}/sitemap.xml`);
     const base = pub.base(originOf(req));
     const links = await pub.links(at.ws);
-    const entries: { loc: string; lastmod: string }[] = [];
-    for (const g of guidePages(await pub.guideTree(at.ws, at.sight))) {
+    const tree = await pub.guideTree(at.ws, at.sight);
+    const alternates = pub.alternates(at, base, tree, links);
+    const entries: { loc: string; lastmod: string; alternates?: Alternate[] }[] = [];
+    for (const g of guidePages(tree)) {
       const rest = links.guides.get(g.path);
-      if (rest) entries.push({ loc: `${base}${siteUrl(at.site, rest)}`, lastmod: (await guides.get(at.ws, g.path)).updatedAt });
+      if (rest) entries.push({ loc: `${base}${siteUrl(at.site, rest)}`, lastmod: (await guides.get(at.ws, g.path)).updatedAt, alternates: alternates(g.path) });
     }
     for (const { api, tree } of await publicApis(at)) {
       const slug = links.apis.get(api.collection);
@@ -437,8 +506,11 @@ export const publicRoutes: FastifyPluginAsync<PublicOptions> = async (app, { pub
     }
     const body = [
       '<?xml version="1.0" encoding="UTF-8"?>',
-      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-      ...entries.map((e) => `  <url><loc>${xml(e.loc)}</loc><lastmod>${xml(e.lastmod)}</lastmod></url>`),
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${entries.some((e) => e.alternates?.length) ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : ""}>`,
+      ...entries.map((e) => {
+        const links = (e.alternates ?? []).map((a) => `<xhtml:link rel="alternate" hreflang="${xml(a.lang)}" href="${xml(a.url)}" />`).join("");
+        return `  <url><loc>${xml(e.loc)}</loc><lastmod>${xml(e.lastmod)}</lastmod>${links}</url>`;
+      }),
       "</urlset>",
       "",
     ].join("\n");

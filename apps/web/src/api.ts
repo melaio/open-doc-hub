@@ -501,8 +501,10 @@ export interface GitSource {
   lastError: string | null;
   attachedAt: string | null;
   attachedBy: string | null;
+  /** US-H12.4: the guides are changed in the repository only. */
+  readOnly: boolean;
 }
-export interface GitSourceInput { url: string; branch?: string; folder?: string; credential: GitCredential; token?: string; confirm?: boolean }
+export interface GitSourceInput { url: string; branch?: string; folder?: string; credential: GitCredential; token?: string; confirm?: boolean; readOnly?: boolean }
 
 // API-SOURCE-GET — the attached repository, and the public half of a generated deploy key
 export const getSource = (ws: string): Promise<{ source: GitSource | null; deployKey: string | null }> => json(send("GET", `${wsUrl(ws)}/source`));
@@ -516,6 +518,9 @@ export const testSource = (ws: string, input: GitSourceInput): Promise<{ branch:
 
 // API-SOURCE-SET — clones the repository into the guides folder; 409 with { pages, files } until confirm
 export const setSource = (ws: string, input: GitSourceInput): Promise<GitSource> => json(send("PUT", `${wsUrl(ws)}/source`, { json: input }));
+
+// API-SOURCE-SET — US-H12.4: the attached repository read only in the hub, or not; 409 with { unpushed } while commits wait
+export const setSourceReadOnly = (ws: string, readOnly: boolean): Promise<GitSource> => json(send("PUT", `${wsUrl(ws)}/source`, { json: { readOnly } }));
 
 // API-SOURCE-DELETE — detaches it; the files stay as plain guides
 export async function deleteSource(ws: string): Promise<void> {
