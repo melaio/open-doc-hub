@@ -32,5 +32,12 @@
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "24.8.0",
+      "onFail": "download"
+    }
   }
 }
