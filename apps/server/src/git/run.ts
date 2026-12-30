@@ -87,7 +87,9 @@ interface Spawn { cmd: string; args: string[]; env: NodeJS.ProcessEnv; timeoutMs
 /** Runs `cmd` without a shell: its stdout, or a HubError (422 with its message, 504 on the timeout, 413 over the size). */
 function exec({ cmd, args, env, timeoutMs, cwd, watch, hide }: Spawn): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    // A process group of its own, so that stop ends git's helpers too: git-remote-https would go on waiting for a host that
+    // hangs, and hold the output open (H14.5).
+    const child = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let kept = 0;
@@ -102,7 +104,11 @@ function exec({ cmd, args, env, timeoutMs, cwd, watch, hide }: Spawn): Promise<s
     const stop = (e: HubError) => {
       if (stopped) return;
       stopped = e;
-      child.kill("SIGKILL");
+      try {
+        if (child.pid) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // It has just ended.
+      }
     };
     const timer = setTimeout(() => stop(new HubError(504, `${cmd} stopped after ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
     let measuring = false;
