@@ -27,8 +27,9 @@ As an editor, I want a tree of the workspace's pages and a Markdown editor with 
 
 ## Implementation notes
 
-- A plain-text editor (CodeMirror 6, Markdown mode); no WYSIWYG.
-- The editor writes the file as typed; the hub never reformats a page.
+- The block editor of Melaio's Docs space (ProseMirror) on the Markdown file, copied by `apps/web/scripts/port-docs-editor.mjs`; Write and Preview are toggled.
+- A block nobody touched is written back byte for byte; an edited one is written as Markdown again. What the editor can't edit (HTML blocks, link definitions) keeps its source.
+- Callouts, toggles, tabs and columns are not offered until the portal draws them (H16).
 
 ## Decisions
 
@@ -46,3 +47,4 @@ As an editor, I want a tree of the workspace's pages and a Markdown editor with 
 - 2026-12-17 · US-H7.2/AC2 needs ODF's setFrontmatter in the browser, but packages/odf/src/write.ts (US-H8.5's file) also imports node:path, node:util and, through read.ts, node:fs, so the web build can't bundle it. How should the web app get it? → Split write.ts
 - 2026-12-17 · US-H7.2/AC4 names new pages and folders with ODF's newPagePath/newFolderPath. These need the folder on disk, so only the server can call them, and no endpoint does today. May I add one? → Add API-GUIDE-CREATE
 - 2026-12-17 · US-H7.2/AC5 calls API-GUIDE-DELETE new, but US-H4.6 already built it: it needs If-Match and moves a page to the trash. I would keep that for pages and add folders. A new folder always has an index.md, so which folder counts as empty? → Only its own page
+- 2026-12-30 · Keep the plain-text editor (CodeMirror)? → No: SCR-MANAGE-CONTENT uses the editor of Melaio's Docs space. The files stay Markdown. A viewer sees the preview only (AC6).

@@ -63,7 +63,7 @@ test("AC7: a signed-out visitor reads a public page with Sign in, without Manage
   await expect(page).toHaveTitle(/Quickstart/);
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Manage" })).toHaveCount(0);
-  const nav = page.getByRole("navigation", { name: "Public docs" });
+  const nav = page.getByRole("navigation", { name: "Guides" });
   await expect(nav.getByRole("link", { name: "Quickstart" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Internal plan" })).toHaveCount(0);
 
@@ -81,7 +81,7 @@ test("AC7: a signed-in member opening a public URL sees the same page", async ({
   await expect(page.getByRole("heading", { name: "Quickstart" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Your workspaces" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Manage" })).toHaveCount(0);
-  await expect(page.getByRole("navigation", { name: "Public docs" }).getByRole("link", { name: "Internal plan" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Guides" }).getByRole("link", { name: "Internal plan" })).toHaveCount(0);
   await endpointWithoutRun(page);
 });
 
@@ -102,7 +102,7 @@ test("US-H12.2/AC7: the web UI replaces the text of the page's HTML, with no err
     expect(served.slice(served.indexOf('id="root"'))).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
 
     await page.goto(`/${SITE}/${path}`);
-    await expect(page.getByRole("navigation", { name: "Public docs" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Docs" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: title })).toHaveCount(1);
     if (text) await expect(page.getByText(text)).toHaveCount(1);
     // Only the web UI's own screen is left in #root.

@@ -35,7 +35,7 @@ function Preview({ ws, repo, rule, n }: { ws: string; repo: string; rule: SpecRu
   if (found.unavailable) return <p className="muted small">{found.unavailable.message}</p>;
   if (!found.pulls.length) return <p className="muted small">No open pull request matches this rule.</p>;
   return (
-    <ul className="small" aria-label={`Open pull requests rule ${n} matches`}>
+    <ul className="small rule-preview" aria-label={`Open pull requests rule ${n} matches`}>
       {found.pulls.map((p) => (
         <li key={p.number}>{`#${p.number} ${p.title} (${p.source} → ${p.target})${p.specs.length ? "" : " · changes no specs"}`}</li>
       ))}
@@ -71,36 +71,39 @@ function Editor({ ws, repo, initial }: { ws: string; repo: string; initial: Spec
   }
 
   return (
-    <fieldset disabled={busy}>
+    <fieldset className="spec-rules" disabled={busy}>
       <legend>Branch rules</legend>
       <p className="muted small">
         The pull request list shows those that match a rule; <code>*</code> matches any text, <code>/</code> too. Without a rule it shows every one that changes <code>specs/</code>.
       </p>
       {rules.map((r, i) => (
-        <div key={i}>
-          <input aria-label={`Source branch of rule ${i + 1}`} placeholder="spec/*" value={r.source} onChange={(e) => change(i, { source: e.target.value })} />
-          {" → "}
-          <input aria-label={`Target branch of rule ${i + 1}`} placeholder="feature/*" value={r.target} onChange={(e) => change(i, { target: e.target.value })} />
-          {" "}
-          <button
-            type="button" className="btn small" aria-label={`Remove rule ${i + 1}`}
-            onClick={() => {
-              setRules(rules.filter((_, at) => at !== i));
-              setCurrent(undefined);
-            }}
-          >
-            Remove
-          </button>
+        <div key={i} className="rule-row">
+          <div className="rule-inputs">
+            <input aria-label={`Source branch of rule ${i + 1}`} placeholder="spec/*" value={r.source} onChange={(e) => change(i, { source: e.target.value })} />
+            <span className="rule-arrow" aria-hidden="true">→</span>
+            <input aria-label={`Target branch of rule ${i + 1}`} placeholder="feature/*" value={r.target} onChange={(e) => change(i, { target: e.target.value })} />
+            <button
+              type="button" className="btn small" aria-label={`Remove rule ${i + 1}`}
+              onClick={() => {
+                setRules(rules.filter((_, at) => at !== i));
+                setCurrent(undefined);
+              }}
+            >
+              Remove
+            </button>
+          </div>
           {current === i && <Preview ws={ws} repo={repo} rule={r} n={i + 1} />}
         </div>
       ))}
-      <button type="button" className="btn" onClick={() => { setRules([...rules, { source: "", target: "" }]); setCurrent(rules.length); }}>Add a rule</button>
-      <button
-        type="button" className="btn primary" onClick={() => void save()}
-        disabled={rules.some((r) => !r.source.trim() || !r.target.trim()) || JSON.stringify(rules) === JSON.stringify(saved)}
-      >
-        Save rules
-      </button>
+      <div className="inline">
+        <button type="button" className="btn small" onClick={() => { setRules([...rules, { source: "", target: "" }]); setCurrent(rules.length); }}>Add a rule</button>
+        <button
+          type="button" className="btn small primary" onClick={() => void save()}
+          disabled={rules.some((r) => !r.source.trim() || !r.target.trim()) || JSON.stringify(rules) === JSON.stringify(saved)}
+        >
+          Save rules
+        </button>
+      </div>
       {error && <p className="error small" role="alert">{error}</p>}
     </fieldset>
   );
@@ -113,10 +116,10 @@ export function SpecRules({ ws, repo, owner }: { ws: string; repo: string; owner
   const { rules } = loaded.data;
   if (owner) return <Editor ws={ws} repo={repo} initial={rules} />;
   return (
-    <>
+    <div className="sub-card">
       <h3>Branch rules</h3>
-      {rules.length ? <ul>{rules.map((r, i) => <li key={i}>{ruleText(r)}</li>)}</ul>
+      {rules.length ? <ul className="rule-preview">{rules.map((r, i) => <li key={i}><code>{ruleText(r)}</code></li>)}</ul>
         : <p className="muted small">None: every open pull request that changes <code>specs/</code> is listed.</p>}
-    </>
+    </div>
   );
 }

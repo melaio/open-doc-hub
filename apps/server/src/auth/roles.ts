@@ -81,6 +81,9 @@ export const ACCESS: Readonly<Record<string, Access>> = {
   // US-H10.2: whoever reads the portal gets its brand; owners set it.
   "API-BRAND-GET": "reader",
   "API-BRAND-SET": "owner",
+  // US-H10.3: the sign-in screen shows the hub's logo and favicon; org admins set them.
+  "API-HUBBRAND-GET": "public",
+  "API-HUBBRAND-SET": "admin",
   // AC5: viewer reads (and runs, US-H1.5); editor also imports, saves and deletes; owner also manages members.
   "API-COLLECTION-LIST": "viewer",
   "API-COLLECTION-CREATE": "editor",
@@ -124,6 +127,9 @@ export const ACCESS: Readonly<Record<string, Access>> = {
   "API-GUIDE-DELETE": "editor",
   // US-H5.2/AC4: editors move guides; a move that changes who reads them also needs HUB_PUBLISH_ROLE (routes/guides.ts).
   "API-GUIDE-MOVE": "editor",
+  // UC-004: viewers read which groups edit a guide folder; owners set them.
+  "API-FOLDER-EDITORS-GET": "viewer",
+  "API-FOLDER-EDITORS-SET": "owner",
   // US-H5.2/AC1, AC2: viewers read a target's audience; setting one needs HUB_PUBLISH_ROLE (owner by default) on top.
   "API-AUDIENCE-GET": "viewer",
   "API-AUDIENCE-SET": "editor",
@@ -164,7 +170,8 @@ export const ACCESS: Readonly<Record<string, Access>> = {
   // one-time ticket is then the only credential (AC4).
   "API-PAGE-MARKDOWN": "reader",
   "API-LLMS-TXT": "user",
-  "API-HUB-CONFIG": "user",
+  // Public: SCR-PUBLIC-DOCS has the Copy page menu too; it holds two settings of the hub and nothing of a workspace.
+  "API-HUB-CONFIG": "public",
   // US-H4.1: AI assistants, by API token only (routes/mcp.ts refuses a session); each tool call is then checked with the
   // row of the endpoint it wraps (tokenMay).
   "API-MCP-ENDPOINT": "user",

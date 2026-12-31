@@ -23,7 +23,7 @@ beforeEach(() => {
       sent.push(body);
       return reply(200, { ...body, updatedAt: "2026-12-20T00:00:00Z" });
     }
-    return reply(200, { color: null, logo: null, title: null, updatedAt: null });
+    return reply(200, { color: null, logo: null, favicon: null, title: null, updatedAt: null });
   }));
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -38,7 +38,7 @@ describe("US-H10.2 branding", () => {
     await user.type(screen.getByLabelText("Brand colour hex"), "#ff6600");
     await user.click(save);
     expect(await screen.findByRole("status")).toHaveTextContent("Saved.");
-    expect(sent).toEqual([{ title: "Acme Docs", color: "#ff6600", logo: null }]);
+    expect(sent).toEqual([{ title: "Acme Docs", color: "#ff6600", logo: null, favicon: null }]);
   });
 
   it("AC3: a logo file is previewed, removed and saved; the colour goes back to the default", async () => {
@@ -55,14 +55,14 @@ describe("US-H10.2 branding", () => {
     await user.type(screen.getByLabelText("Brand colour hex"), "#ff6600");
     await user.click(screen.getByRole("button", { name: "Default colour" }));
     await user.click(save);
-    await waitFor(() => expect(sent).toEqual([{ title: null, color: null, logo: LOGO }]));
+    await waitFor(() => expect(sent).toEqual([{ title: null, color: null, logo: LOGO, favicon: null }]));
     // The mocked hub still answers no brand, so the reload clears the form: pick the logo again.
     await waitFor(() => expect(screen.queryByAltText("Logo preview")).toBeNull());
     await user.upload(file, new File(["logo"], "again.png", { type: "image/png" }));
     await user.click(await screen.findByRole("button", { name: "Remove logo" }));
     expect(screen.queryByAltText("Logo preview")).toBeNull();
     await user.click(save);
-    await waitFor(() => expect(sent[1]).toEqual({ title: null, color: null, logo: null }));
+    await waitFor(() => expect(sent[1]).toEqual({ title: null, color: null, logo: null, favicon: null }));
   });
 
   it("AC3: the colour picker sets the colour that is saved", async () => {
@@ -73,7 +73,7 @@ describe("US-H10.2 branding", () => {
     fireEvent.change(screen.getByLabelText("Brand colour"), { target: { value: "#123456" } });
     expect(screen.getByLabelText("Brand colour hex")).toHaveValue("#123456");
     await user.click(save);
-    await waitFor(() => expect(sent).toEqual([{ title: null, color: "#123456", logo: null }]));
+    await waitFor(() => expect(sent).toEqual([{ title: null, color: "#123456", logo: null, favicon: null }]));
   });
 
   it.each(["owner", "editor"])("AC3: SCR-WORKSPACE-SETTINGS shows Branding to owners only (%s)", async (role) => {
@@ -96,8 +96,8 @@ describe("US-H10.2 branding", () => {
 
   it("AC4: the portal takes the colour, with readable text on it", () => {
     expect(brandProps(null)).toEqual({ className: "portal" });
-    expect(brandProps({ color: "#ff6600", logo: null, title: null, updatedAt: null })).toEqual({ className: "portal branded", style: { "--ws-brand": "#ff6600", "--on-brand": "#ffffff" } });
-    expect(brandProps({ color: "#ffee88", logo: null, title: null, updatedAt: null }).style).toMatchObject({ "--on-brand": "#0d1117" });
+    expect(brandProps({ color: "#ff6600", logo: null, favicon: null, title: null, updatedAt: null })).toEqual({ className: "portal branded", style: { "--ws-brand": "#ff6600", "--on-brand": "#ffffff" } });
+    expect(brandProps({ color: "#ffee88", logo: null, favicon: null, title: null, updatedAt: null }).style).toMatchObject({ "--on-brand": "#0d1117" });
   });
 
   it.each([

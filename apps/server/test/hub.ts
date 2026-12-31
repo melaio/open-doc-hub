@@ -35,6 +35,8 @@ async function emptyDatabase(url: string): Promise<void> {
     await d.db.delete(d.t.collections);
     await d.db.delete(d.t.workspaces);
     await d.db.delete(d.t.users);
+    // US-H5.1: groups belong to the hub, not to a workspace or a user, so no cascade above reaches them.
+    await d.db.delete(d.t.userGroups);
     // US-H2.5: the search index is another table; a shared Postgres database must not carry a test's rows.
     try { await d.exec("DELETE FROM search_docs"); } catch { /* the first hub makes the table */ }
     // US-H9.1: raw-SQL table, outside d.t.
@@ -44,6 +46,8 @@ async function emptyDatabase(url: string): Promise<void> {
     try { await d.exec("DELETE FROM search_misses"); } catch { /* the first hub makes the table */ }
     // US-H10.2
     try { await d.exec("DELETE FROM workspace_brand"); } catch { /* the first hub makes the table */ }
+    // US-H10.3
+    try { await d.exec("DELETE FROM hub_brand"); } catch { /* the first hub makes the table */ }
   } finally {
     await d.close();
   }

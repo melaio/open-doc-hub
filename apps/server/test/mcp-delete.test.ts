@@ -1,5 +1,6 @@
 // US-H4.6 — delete_notebook, delete_guide and the routes they wrap move to the trash (AC1, AC2); the trash shows notebooks
 // and guides to editors and owners and puts them back (AC3); a trashed one is gone everywhere and purged in time (AC4).
+// UC-004/AC4 (H15.2): delete_guide in a folder limited to groups.
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -19,7 +20,9 @@ interface Item {
 
 let hub: Hub;
 let as: Record<Role, Send>;
-let tokens: Record<Role, string>;
+/** One token per role, and UC-004/AC4's editor token of the owner. */
+type Caller = Role | "owner as editor";
+let tokens: Record<Caller, string>;
 const admin: Send = (o) => hub.app.inject(o);
 
 async function ok(res: ReturnType<Send>, code = 200) {
@@ -28,7 +31,7 @@ async function ok(res: ReturnType<Send>, code = 200) {
   return r;
 }
 
-async function rpc(role: Role, method: string, params: object = {}) {
+async function rpc(role: Caller, method: string, params: object = {}) {
   const res = await ok(hub.raw(bearer(tokens[role], {
     method: "POST", url: "/mcp", headers: { accept: "application/json, text/event-stream" }, payload: { jsonrpc: "2.0", id: 1, method, params },
   })));
@@ -36,14 +39,14 @@ async function rpc(role: Role, method: string, params: object = {}) {
 }
 
 /** The tool's JSON answer; fails on a tool error. */
-async function call(role: Role, name: string, args: object) {
+async function call(role: Caller, name: string, args: object) {
   const result = await rpc(role, "tools/call", { name, arguments: args });
   expect(result.isError, JSON.stringify(result)).toBeFalsy();
   return JSON.parse(result.content[0].text);
 }
 
 /** The tool error's `{ error, status, … }`; fails when the call succeeds. */
-async function refused(role: Role, name: string, args: object) {
+async function refused(role: Caller, name: string, args: object) {
   const result = await rpc(role, "tools/call", { name, arguments: args });
   expect(result.isError, JSON.stringify(result)).toBe(true);
   return JSON.parse(result.content[0].text);
@@ -69,7 +72,7 @@ beforeEach(async () => {
     await ok(importBytes(hub.app, file, fixture(from)), 201);
   }
   as = {} as Record<Role, Send>;
-  tokens = {} as Record<Role, string>;
+  tokens = {} as Record<Caller, string>;
   for (const role of ROLES) {
     const user = await addUser(hub, `${role}@hub.test`, role);
     const session = await login(hub.raw, user.email, user.password);
@@ -133,6 +136,22 @@ describe("US-H4.6/AC1 the delete tools", () => {
     const res = await ok(as.editor({ method: "DELETE", url, headers: { "if-match": `"${sha256(GUIDE)}"` } }), 204);
     expect(res.headers["x-api-id"]).toBe("API-GUIDE-DELETE");
     expect((await trash(as.editor)).map((i) => i.path)).toEqual(["fish/zebra"]);
+  });
+});
+
+describe("UC-004/AC4 delete_guide in a folder limited to groups", () => {
+  it("an editor token of a user outside the group, an owner's too, deletes nothing there and is told who may", async () => {
+    const group = (await ok(admin({ method: "POST", url: "/api/groups", payload: { name: "Fish team" } }), 201)).json().id;
+    await ok(admin({ method: "PUT", url: "/api/workspaces/w/guide-editors?folder=fish", payload: { groups: [group] } }));
+    tokens["owner as editor"] = (await ok(as.owner({ method: "POST", url: "/api/tokens", payload: { workspace: "w", role: "editor" } }), 201)).json().token;
+    const at = { path: "fish/zebra", version: sha256(GUIDE) };
+    for (const caller of ["editor", "owner as editor"] as const) {
+      expect(await refused(caller, "delete_guide", at), caller).toEqual({ error: "only Fish team and owners edit fish", status: 403 });
+      expect((await ok(as.viewer({ method: "GET", url: `${GUIDES}/fish/zebra` }))).json().text).toBe(GUIDE);
+      expect(await trash(as.owner)).toEqual([]);
+    }
+    // The same owner's token with the owner role deletes it.
+    expect(await call("owner", "delete_guide", at)).toMatchObject({ kind: "guide", path: "fish/zebra" });
   });
 });
 

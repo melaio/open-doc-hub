@@ -4,6 +4,7 @@
 import { enc, send } from "../api";
 import type { GuideNode } from "../portal/api";
 import type { ApiPage } from "../portal/apiref/api";
+import type { SearchAnswer, SearchScope } from "../portal/search/api";
 
 /** First path segments that are the app's own (the server's RESERVED_SLUGS, storage/slugs.ts). */
 export const RESERVED_SITES: ReadonlySet<string> = new Set([
@@ -23,11 +24,11 @@ export type PublicPage = (
   | { kind: "guide"; path: string; title: string; description: string; body: string; markdown: string; links?: Record<string, string> }
   | ({ kind: "api"; title: string; description: string } & ApiPage)
 ) & { url: string };
-export interface PublicHit { id: string; kind: string; title: string; snippet: string; breadcrumb: string; url: string }
-export interface PublicAnswer { total: number; suggestion?: string; groups: { kind: string; label: string; count: number; hits: PublicHit[] }[] }
 
 const seg = (path: string): string => path.split("/").map(enc).join("/");
 export const publicGuideUrl = (site: string, path: string): string => `/${enc(site)}/${seg(path)}`;
+/** A site's API Reference: its public APIs. No page has this URL, the hub keeps the slug `api` for it. */
+export const publicApisUrl = (site: string): string => `/${enc(site)}/api`;
 /** An API's public URL from its slug. */
 export const publicApiUrl = (site: string, slug: string): string => `/${enc(site)}/api/${enc(slug)}`;
 /** An endpoint's, from its API's URL. */
@@ -44,6 +45,6 @@ export async function getPublicPage(site: string, path: string): Promise<PublicP
 }
 
 // API-PUBLIC-SEARCH — lang: the pages of that language and of none (US-H12.1/AC3)
-export async function searchPublic(site: string, q: string, lang?: string): Promise<PublicAnswer> {
-  return (await send("GET", `/api/public/${enc(site)}/search?q=${enc(q)}${lang ? `&lang=${enc(lang)}` : ""}`)).json() as Promise<PublicAnswer>;
+export async function searchPublic(site: string, q: string, scope: SearchScope = "all", lang?: string): Promise<SearchAnswer> {
+  return (await send("GET", `/api/public/${enc(site)}/search?q=${enc(q)}&scope=${scope}${lang ? `&lang=${enc(lang)}` : ""}`)).json() as Promise<SearchAnswer>;
 }

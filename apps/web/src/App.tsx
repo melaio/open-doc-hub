@@ -4,6 +4,7 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { enc, listWorkspaces } from "./api";
+import { HubBrandProvider } from "./brand";
 import { ImportOpenApi } from "./collections/ImportOpenApi";
 import { ContentScreen } from "./manage/ContentScreen";
 import { FeedbackScreen } from "./manage/FeedbackScreen";
@@ -17,6 +18,7 @@ import { CommentInbox } from "./portal/comments/CommentInbox";
 import { GuideDetail } from "./portal/GuideDetail";
 import { AccountForges } from "./screens/AccountForges";
 import { AccountTokens } from "./screens/AccountTokens";
+import { AdminBranding } from "./screens/AdminBranding";
 import { AdminGroups } from "./screens/AdminGroups";
 import { AdminUserDetail } from "./screens/AdminUserDetail";
 import { AdminUsers } from "./screens/AdminUsers";
@@ -91,14 +93,17 @@ export function App() {
   if (own !== undefined) {
     return (
       <SessionProvider>
-        <Routes>
-          <Route path="/*" element={<PublicDocs own={own} />} />
-        </Routes>
+        <HubBrandProvider>
+          <Routes>
+            <Route path="/*" element={<PublicDocs own={own} />} />
+          </Routes>
+        </HubBrandProvider>
       </SessionProvider>
     );
   }
   return (
     <SessionProvider>
+      <HubBrandProvider>
       <Routes>
         <Route path="/login" element={<Login />} />
         {/* US-H5.4: SCR-PUBLIC-DOCS, for anyone; the app's own paths rank above it. */}
@@ -136,6 +141,8 @@ export function App() {
             <Route path="settings" element={<WorkspaceSettings />} />
             <Route path="users" element={<AdminUsers />} />
             <Route path="groups" element={<AdminGroups />} />
+            {/* US-H10.3: SCR-ADMIN-BRANDING */}
+            <Route path="branding" element={<AdminBranding />} />
           </Route>
           <Route path="/w/:ws/members" element={<ToManage section="members" />} />
           <Route path="/w/:ws/settings" element={<ToManage section="settings" />} />
@@ -161,6 +168,8 @@ export function App() {
           <Route path="/admin/users/:id" element={<AdminUserDetail />} />
           {/* US-H5.1: SCR-ADMIN-GROUPS */}
           <Route path="/admin/groups" element={<AdminGroups />} />
+          {/* US-H10.3: SCR-ADMIN-BRANDING */}
+          <Route path="/admin/branding" element={<AdminBranding />} />
           {/* US-H3.4: SCR-ACCOUNT-TOKENS */}
           <Route path="/account/tokens" element={<AccountTokens />} />
           {/* US-H11.7: SCR-ACCOUNT-FORGES */}
@@ -169,6 +178,7 @@ export function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
+      </HubBrandProvider>
     </SessionProvider>
   );
 }

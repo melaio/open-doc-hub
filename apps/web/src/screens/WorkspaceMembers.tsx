@@ -50,44 +50,53 @@ export function WorkspaceMembers() {
           </div>
         </div>
         {isOwner && (
-          <form className="inline add-member" onSubmit={add}>
-            <input type="email" aria-label="Member email" placeholder="Add a user by email…" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <select aria-label="New member role" value={role} onChange={(e) => setRole(e.target.value as api.Role)}>
-              {api.ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-            </select>
-            <button className="btn primary" disabled={!email.trim()}>Add</button>
+          <form className="toolbar add-member" onSubmit={add}>
+            <div className="inline" style={{ flex: 1 }}>
+              <input type="email" aria-label="Member email" placeholder="Add a user by email…" value={email} onChange={(e) => setEmail(e.target.value)} style={{ minWidth: 240, flex: "1 1 240px" }} />
+              <select aria-label="New member role" value={role} onChange={(e) => setRole(e.target.value as api.Role)}>
+                {api.ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+              </select>
+              <button className="btn primary" disabled={!email.trim()}>Add</button>
+            </div>
           </form>
         )}
         {shown && <p className="error" role="alert">{shown}</p>}
-        <table aria-label="Members">
-          <thead>
-            <tr><th>User</th><th>Role</th><th /></tr>
-          </thead>
-          <tbody>
-            {members.data?.map((m) => (
-              <tr key={m.email}>
-                <td>
-                  <b>{m.name || m.email}</b>
-                  {m.email === user?.email && <span className="muted"> · you</span>}
-                  <div className="muted small">{m.email}</div>
-                </td>
-                <td>
-                  {isOwner ? (
-                    <select aria-label={`Role of ${m.email}`} value={m.role} onChange={(e) => { const next = e.target.value as api.Role; void act(() => api.setMember(ws, m.email, next)); }}>
-                      {api.ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
-                    </select>
-                  ) : (
-                    <span className={`pill role-${m.role}`}>{m.role}</span>
-                  )}
-                </td>
-                <td className="actions">
-                  {isOwner && <button type="button" className="btn small danger" onClick={() => void act(() => api.removeMember(ws, m.email))}>Remove</button>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="muted small">A workspace always keeps at least one owner.</p>
+        <div className="table-wrap">
+          <table aria-label="Members">
+            <thead>
+              <tr><th>User</th><th>Role</th><th /></tr>
+            </thead>
+            <tbody>
+              {members.data?.map((m) => (
+                <tr key={m.email}>
+                  <td>
+                    <div className="member-cell">
+                      <span className="avatar" aria-hidden="true">{(m.name || m.email).slice(0, 1).toUpperCase()}</span>
+                      <div>
+                        <b>{m.name || m.email}</b>
+                        {m.email === user?.email && <span className="muted"> · you</span>}
+                        <div className="muted small">{m.email}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    {isOwner ? (
+                      <select aria-label={`Role of ${m.email}`} value={m.role} onChange={(e) => { const next = e.target.value as api.Role; void act(() => api.setMember(ws, m.email, next)); }}>
+                        {api.ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+                      </select>
+                    ) : (
+                      <span className={`pill role-${m.role}`}>{m.role}</span>
+                    )}
+                  </td>
+                  <td className="actions">
+                    {isOwner && <button type="button" className="btn small danger" onClick={() => void act(() => api.removeMember(ws, m.email))}>Remove</button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="muted small foot-note">A workspace always keeps at least one owner.</p>
       </Layout>
     </Screen>
   );

@@ -36,7 +36,7 @@ export function guideTools({ store, guides, search, envSetup }: GuideDeps): Tool
       input: { path: z.string().describe("The new guide's path, group first, e.g. getting-started/install"), text: TEXT },
       target: (a) => a.path,
       handler: async (a, { ws, principal }) => {
-        const g = await guides.save(ws, a.path, a.text, { ifNoneMatch: "*", user: principal.user.id });
+        const g = await guides.save(ws, a.path, a.text, { ifNoneMatch: "*", who: principal });
         // As on the route: a save never fails because the index did.
         await search.guide(ws, g.path).catch(() => undefined);
         return g;
@@ -53,7 +53,7 @@ export function guideTools({ store, guides, search, envSetup }: GuideDeps): Tool
       },
       target: (a) => a.path,
       handler: async (a, { ws, principal }) => {
-        const g = await guides.save(ws, a.path, a.text, { ifMatch: a.version, user: principal.user.id });
+        const g = await guides.save(ws, a.path, a.text, { ifMatch: a.version, who: principal });
         await search.guide(ws, g.path).catch(() => undefined);
         return g;
       },

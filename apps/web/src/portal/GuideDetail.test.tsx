@@ -35,6 +35,7 @@ const OUTLINE = ["Requirements", "Install", "With npm", "With pnpm", "Test your 
 const IDS = ["requirements", "install", "install-with-npm", "install-with-pnpm", "test-your-installation", "next-steps"];
 
 let role: "viewer" | "editor" | "owner";
+let guides: unknown[];
 let guide: { text: string; version: number };
 let saves: { body: string; ifMatch: string | null }[];
 let scrolled: string[];
@@ -51,7 +52,7 @@ async function hub(input: RequestInfo | URL, init: RequestInit = {}): Promise<Re
     return reply(200, { user: { id: "u1", email: "me@hub.test", name: "Me", admin: false, disabled: false, createdAt: "" }, csrfToken: "csrf-1" });
   }
   if (pathname === "/api/workspaces") return reply(200, { workspaces: [{ name: "w", createdAt: "", role }] });
-  if (pathname === "/api/workspaces/w/guides") return reply(200, { tree: TREE });
+  if (pathname === "/api/workspaces/w/guides") return reply(200, { tree: guides });
   if (pathname === "/api/workspaces/w/endpoints") return reply(200, { endpoints: ENDPOINTS });
   if (pathname === "/api/workspaces/w/guides/links") {
     asked.push(JSON.parse(String(init.body)));
@@ -75,6 +76,8 @@ async function hub(input: RequestInfo | URL, init: RequestInit = {}): Promise<Re
       updatedAt: UPDATED, updatedBy: { email: "linh@hub.test", name: "Linh Tran" },
     });
   }
+  const service = /^\/api\/workspaces\/w\/guides\/(services\/.+)$/.exec(pathname)?.[1];
+  if (service) return reply(200, { path: service, title: "Setup", body: BODY, text: BODY, version: "v1", updatedAt: UPDATED });
   return reply(404, { error: `no mock for ${method} ${pathname}` });
 }
 
@@ -107,6 +110,7 @@ function setScroll(y: number, height: number, view: number) {
 
 beforeEach(() => {
   role = "editor";
+  guides = TREE;
   guide = { text: FRONT + BODY, version: 1 };
   saves = [];
   asked = [];
@@ -142,6 +146,37 @@ describe("US-H2.1/AC2 the portal shell", () => {
     expect(tree.getByRole("link", { name: "Go v4" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Install the SDK" })).toBeInTheDocument();
     expect(screen.getByText("Getting started", { selector: ".eyebrow" })).toBeInTheDocument();
+  });
+});
+
+describe("SCR-GUIDE-DETAIL spaces of a site in several languages", () => {
+  const group = (path: string, title: string, children: unknown[] = []) => ({ kind: "group", path, title, page: `${path}/index`, children });
+  const page = (path: string, title: string) => ({ kind: "page", path, title });
+  const names = (links: HTMLElement[]) => links.map((l) => l.textContent);
+
+  beforeEach(() => {
+    guides = [
+      group("en", "Acme Docs", [group("en/one", "One"), group("en/vault", "Vault", [page("en/vault/start", "Get started"), page("en/vault/extra", "Extra")])]),
+      group("vi", "Tài liệu", [group("vi/vault", "Vault", [page("vi/vault/start", "Bắt đầu")])]),
+    ];
+  });
+
+  it("has a tab for each space and only the open one in the sidebar, with the folders' menus", async () => {
+    open("/w/w/guides/en/vault/start");
+    expect(await screen.findByRole("link", { name: "Tiếng Việt" })).toHaveAttribute("href", "/w/w/guides/vi/vault/start");
+    const tabs = within(screen.getByRole("navigation", { name: "Docs" }));
+    expect(names(tabs.getAllByRole("link"))).toEqual(["One", "Vault", "API Reference"]);
+    expect(tabs.getByRole("link", { name: "Vault" })).toHaveAttribute("aria-current", "page");
+    const tree = within(screen.getByRole("navigation", { name: "Guides" }));
+    expect(names(tree.getAllByRole("link"))).toEqual(["Vault", "Get started", "Extra"]);
+    expect(await screen.findByRole("button", { name: "More actions for Acme Docs" })).toBeInTheDocument();
+    expect(tree.getByRole("button", { name: "More actions for Vault" })).toBeInTheDocument();
+    expect(screen.queryByText("Tài liệu")).toBeNull();
+  });
+
+  it("links to the space in the other language when the page isn't there", async () => {
+    open("/w/w/guides/en/vault/extra");
+    expect(await screen.findByRole("link", { name: "Tiếng Việt" })).toHaveAttribute("href", "/w/w/guides/vi/vault/index");
   });
 });
 
@@ -251,6 +286,39 @@ describe("US-H2.1/AC5 editing in place", () => {
   });
 });
 
+describe("UC-004 a folder's editors on SCR-GUIDE-DETAIL", () => {
+  it("an editor outside the group can't edit or move a closed page or its folder; the ones beside them stay editable", async () => {
+    const user = userEvent.setup();
+    guides = [{
+      kind: "group", path: "services", title: "Services", children: [
+        { kind: "group", path: "services/billing", title: "Billing", editable: false, children: [{ kind: "page", path: "services/billing/setup", title: "Billing setup", editable: false }] },
+        { kind: "group", path: "services/search", title: "Search", children: [{ kind: "page", path: "services/search/setup", title: "Search setup" }] },
+      ],
+    }];
+    const actions = async (title: string) => {
+      await user.click(screen.getByRole("button", { name: `More actions for ${title}` }));
+      const labels = screen.getAllByRole("menuitem").map((i) => i.textContent);
+      await user.keyboard("{Escape}");
+      return labels;
+    };
+    open("/w/w/guides/services/billing/setup");
+    await screen.findByText("editor");
+    await screen.findByRole("link", { name: "Billing setup" });
+    await outline();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit this page" })).toBeNull();
+    expect(await actions("Setup")).toEqual(["Who can read…"]);
+    expect(await actions("Billing")).toEqual(["Who can read…"]);
+    expect(await actions("Search")).toEqual(["Who can read…", "Move…"]);
+
+    await user.click(within(screen.getByRole("navigation", { name: "Guides" })).getByRole("button", { name: "Search" }));
+    await user.click(screen.getByRole("link", { name: "Search setup" }));
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Edit this page" })).toBeInTheDocument();
+    expect(await actions("Setup")).toEqual(["Who can read…", "Move…"]);
+  });
+});
+
 describe("US-H7.3 folder pages and links", () => {
   it("AC3: a folder's title opens its page, beside a button that folds it", async () => {
     const user = userEvent.setup();
@@ -298,6 +366,37 @@ describe("US-H7.4/AC2 images next to the pages", () => {
     expect(await screen.findByRole("img", { name: "Shot" })).toHaveAttribute("src", "/api/workspaces/w/guide-assets/getting-started/img/shot.png");
     expect(screen.getByRole("img", { name: "Logo" })).toHaveAttribute("src", "/api/workspaces/w/guide-assets/assets/x.svg");
     expect(screen.getByRole("link", { name: "Spec" })).toHaveAttribute("href", "/api/workspaces/w/guide-assets/getting-started/files/spec.pdf");
+  });
+
+  it("an image opens SCR-IMAGE-PREVIEW; Esc, the close button and a click close it, and focus returns", async () => {
+    const user = userEvent.setup();
+    guide.text = `${FRONT}![Shot](./img/shot.png)\n`;
+    open();
+    const image = await screen.findByRole("button", { name: "View image: Shot" });
+    await user.click(image);
+    const preview = screen.getByRole("dialog", { name: "Shot" });
+    expect(within(preview).getByRole("img", { name: "Shot" })).toHaveAttribute("src", "/api/workspaces/w/guide-assets/getting-started/img/shot.png");
+    expect(within(preview).getByRole("button", { name: "Close image" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(image).toHaveFocus();
+
+    await user.click(image);
+    await user.click(screen.getByRole("button", { name: "Close image" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await user.click(image);
+    await user.click(screen.getByRole("dialog", { name: "Shot" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("an image in a link keeps the link and has no preview", async () => {
+    guide.text = `${FRONT}[![Badge](./img/badge.svg)](https://x.test)\n`;
+    open();
+    const link = await screen.findByRole("link", { name: "Badge" });
+    expect(link).toHaveAttribute("href", "https://x.test");
+    expect(within(link).getByRole("img", { name: "Badge" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "View image: Badge" })).toBeNull();
   });
 });
 

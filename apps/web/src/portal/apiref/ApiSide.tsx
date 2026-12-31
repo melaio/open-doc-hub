@@ -11,8 +11,15 @@ import { MoreMenu, type MoreItem } from "../MoreMenu";
 import { AudienceMark, CommentCount } from "../SideTree";
 import { apiUrl, endpointUrl, holds, type ApiInfo, type RefGroup, type RefMarks, type RefNode } from "./api";
 
+/** Where the sidebar's links lead: the member pages, or a site's public ones (SCR-PUBLIC-DOCS). */
+export interface ApiUrls { all: string; api: string; endpoint(method: string, path: string): string }
+
+const memberUrls = (ws: string, col: string): ApiUrls => ({
+  all: `/w/${enc(ws)}/api`, api: apiUrl(ws, col), endpoint: (method, path) => endpointUrl(ws, col, method, path),
+});
+
 interface SideProps {
-  ws: string;
+  urls: ApiUrls;
   col: string;
   current: string;
   /** US-H5.2/AC5: the effective audiences the sidebar marks. */
@@ -26,12 +33,13 @@ interface SideProps {
 const whoCanRead = (props: SideProps, target: AudienceTarget, title: string): MoreItem[] =>
   props.onAudience ? [{ label: "Who can read…", onSelect: () => props.onAudience?.(target, title) }] : [];
 
-export function ApiSide({ api, tree, ...props }: SideProps & { api?: ApiInfo; tree: RefNode[] }) {
-  const { ws, col } = props;
-  const base = apiUrl(ws, col);
+export function ApiSide({ ws, urls, api, tree, ...rest }: Omit<SideProps, "urls"> & { ws: string; urls?: ApiUrls; api?: ApiInfo; tree: RefNode[] }) {
+  const props: SideProps = { ...rest, urls: urls ?? memberUrls(ws, rest.col) };
+  const { col } = props;
+  const base = props.urls.api;
   return (
     <nav className="tree" aria-label="API">
-      <Link to={`/w/${enc(ws)}/api`} className="back"><ArrowLeftIcon />All APIs</Link>
+      <Link to={props.urls.all} className="back"><ArrowLeftIcon />All APIs</Link>
       {api && (
         <div className="api-title">
           <span>{api.title}</span>
@@ -50,7 +58,7 @@ export function ApiSide({ api, tree, ...props }: SideProps & { api?: ApiInfo; tr
 }
 
 function Level({ nodes, depth, ...props }: SideProps & { nodes: RefNode[]; depth: number }) {
-  const { ws, col } = props;
+  const { urls, col } = props;
   return (
     <ul className={depth ? "sub" : "top"}>
       {nodes.map((n) => (
@@ -59,7 +67,7 @@ function Level({ nodes, depth, ...props }: SideProps & { nodes: RefNode[]; depth
             ? <Group {...props} group={n} depth={depth} />
             : (
               <div className="grp-row">
-                <NavLink to={endpointUrl(ws, col, n.method, n.path)} end className={n.deprecated ? "deprecated" : undefined}>
+                <NavLink to={urls.endpoint(n.method, n.path)} end className={n.deprecated ? "deprecated" : undefined}>
                   <span className={`mb ${n.method.toLowerCase()}`}>{n.method}</span>{" "}{n.name}
                   <AudienceMark audience={props.marks?.ops[n.id]} />
                   <CommentCount count={props.counts?.[n.id]} />

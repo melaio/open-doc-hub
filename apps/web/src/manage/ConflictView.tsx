@@ -46,26 +46,26 @@ export function ConflictView({ ws, path, conflict, onResolved, onDiscard }: Conf
   }
 
   return (
-    <section className="conflict" aria-label="Conflict">
+    <section className="card conflict" aria-label="Conflict">
       <p className="banner warn" role="alert">
         Someone changed the same lines in the repository. Nothing was pushed: the page now holds the repository's version.
         Resolve the text below and save it.
       </p>
-      <div className="page-panes">
-        <figure>
+      <div className="page-panes conflict-panes">
+        <figure className="conflict-box">
           <figcaption>Repository's version</figcaption>
           <pre aria-label="Repository's version">{conflict.remote ?? "(deleted in the repository)"}</pre>
         </figure>
-        <figure>
+        <figure className="conflict-box">
           <figcaption>Your version</figcaption>
           <pre aria-label="Your version">{conflict.mine ?? ""}</pre>
         </figure>
       </div>
-      <label className="field">
-        Resolved text
+      <label className="conflict-field">
+        <span>Resolved text</span>
         <textarea rows={12} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
       </label>
-      <div className="inline">
+      <div className="inline conflict-actions">
         <button type="button" className="btn small" disabled={busy || conflict.remote === null} onClick={() => setText(conflict.remote ?? "")}>Use theirs</button>
         <button type="button" className="btn small" disabled={busy} onClick={() => setText(conflict.mine ?? "")}>Use mine</button>
         <button type="button" className="btn primary" disabled={busy || conflict.version === null} onClick={() => void save()}>Save resolved</button>

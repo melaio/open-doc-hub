@@ -107,81 +107,112 @@ export function ImportOpenApi() {
         role={role}
         side={<WorkspaceNav ws={ws} collections={collections.data ?? []} canEdit={canEdit} onCreated={collections.reload} />}
       >
-        <h1>Import OpenAPI into {col}</h1>
-        <p className="muted">OpenAPI 3.0, 3.1 or Swagger 2.0, as JSON or YAML. Importing it again updates the requests and keeps the docs and tests you wrote.</p>
+        <div className="head">
+          <div>
+            <h1>Import OpenAPI into {col}</h1>
+            <p className="muted">OpenAPI 3.0, 3.1 or Swagger 2.0, as JSON or YAML. Importing it again updates the requests and keeps the docs and tests you wrote.</p>
+          </div>
+        </div>
         {workspace.error && <p className="error" role="alert">{workspace.error}</p>}
-        {workspace.data && !canEdit && <p className="muted" role="note">Only the workspace's editors and owners can import an OpenAPI document.</p>}
-        {canEdit && (
-          <form className="import-form" aria-label="OpenAPI document" onSubmit={(e) => void onPreview(e)}>
-            <div role="radiogroup" aria-label="Source" className="inline source-pick">
-              {FROM.map((f) => (
-                <label key={f.id}>
-                  <input type="radio" name="from" value={f.id} checked={from === f.id} onChange={() => setFrom(f.id)} /> {f.label}
-                </label>
-              ))}
-            </div>
-            {from === "url" && (
-              <input type="url" aria-label="Document URL" placeholder="https://api.example.com/openapi.yaml" value={url} onChange={(e) => setUrl(e.target.value)} />
-            )}
-            {from === "file" && (
-              <input type="file" aria-label="OpenAPI file" accept=".yaml,.yml,.json,application/json,application/yaml" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-            )}
-            {from === "text" && (
-              <textarea aria-label="OpenAPI text" rows={12} placeholder="openapi: 3.1.0" value={text} onChange={(e) => setText(e.target.value)} />
-            )}
-            <div className="inline">
-              <button type="submit" className="btn primary" disabled={busy}>Preview</button>
-            </div>
-          </form>
+        {workspace.data && !canEdit && (
+          <div className="empty-state" role="note">
+            <p className="muted">Only the workspace's editors and owners can import an OpenAPI document.</p>
+          </div>
         )}
-        {error && <p className="error" role="alert">{error}</p>}
-        {preview && c && (
-          <section aria-label="Preview">
-            <h2>{preview.api.title} <span className="muted">{preview.api.version}</span></h2>
-            <p className="muted">{`${preview.api.spec} · ${count(preview.api.operations, "operation")} · ${count(preview.api.servers, "server")}`}</p>
-            <p>{`${c.new} new · ${c.changed} changed · ${c.removed} removed · ${c.unchanged} unchanged`}</p>
-            {preview.synced && (
-              <p className="muted small">Last synced {ago(preview.synced.syncedAt)} from {preview.synced.source ?? "an uploaded or pasted document"}.</p>
-            )}
-            <table aria-label="Operations">
-              <thead>
-                <tr><th>Change</th><th>Method</th><th>Path</th><th>Name</th><th>Folder</th><th>Delete</th></tr>
-              </thead>
-              <tbody>
-                {preview.operations.map((o) => (
-                  <tr key={o.key}>
-                    <td>
-                      <span className={`pill op-${o.state}`}>{LABEL[o.state]}</span>
-                      {o.state === "removed" && <span className="muted small"> not in the API</span>}
-                    </td>
-                    <td>{o.method}</td>
-                    <td><code>{o.path}</code></td>
-                    <td>{o.name}</td>
-                    <td>{o.folder}</td>
-                    <td>
-                      {o.state === "removed" && (
-                        <input type="checkbox" aria-label={`Delete ${o.name}`} checked={remove.has(o.key)} onChange={(e) => tick(o.key, e.target.checked)} />
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="muted small">Nothing is written until you apply. A removed operation is deleted only when ticked; otherwise its notebook is kept and marked “not in the API”.</p>
-            <label className="inline">
-              Category{" "}
-              <input aria-label="Category" maxLength={64} placeholder="e.g. Payments/Cards" value={category} onChange={(e) => setCategory(e.target.value)} />
-              <span className="muted small">Where the API Reference lists this API; empty: none.</span>
-            </label>
-            <button type="button" className="btn primary" disabled={busy} onClick={() => void onApply()}>Apply</button>
-          </section>
-        )}
-        {done && (
-          <p role="status" className="ok">
-            {`Imported: ${done.created} new, ${done.updated} updated, ${done.deleted} deleted, ${done.kept} kept as not in the API, ${done.unchanged} unchanged.`}{" "}
-            <Link to={`${base}/api`}>Open its API Reference</Link>
-          </p>
-        )}
+        <div className="section-stack">
+          {canEdit && (
+            <section className="section-card">
+              <div className="section-card-head">
+                <div>
+                  <h2>OpenAPI document</h2>
+                  <p>Fetch from a URL, upload a file or paste YAML/JSON directly.</p>
+                </div>
+              </div>
+              <div className="section-card-body">
+                <form className="form-stack" aria-label="OpenAPI document" onSubmit={(e) => void onPreview(e)}>
+                  <div role="radiogroup" aria-label="Source" className="radio-cards">
+                    {FROM.map((f) => (
+                      <label key={f.id} className="radio-card">
+                        <input type="radio" name="from" value={f.id} checked={from === f.id} onChange={() => setFrom(f.id)} />
+                        <span>{f.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {from === "url" && (
+                    <input type="url" aria-label="Document URL" placeholder="https://api.example.com/openapi.yaml" value={url} onChange={(e) => setUrl(e.target.value)} />
+                  )}
+                  {from === "file" && (
+                    <input type="file" aria-label="OpenAPI file" accept=".yaml,.yml,.json,application/json,application/yaml" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                  )}
+                  {from === "text" && (
+                    <textarea aria-label="OpenAPI text" rows={12} placeholder="openapi: 3.1.0" value={text} onChange={(e) => setText(e.target.value)} />
+                  )}
+                  <div className="inline">
+                    <button type="submit" className="btn primary" disabled={busy}>Preview</button>
+                  </div>
+                </form>
+              </div>
+            </section>
+          )}
+          {error && <p className="error" role="alert">{error}</p>}
+          {preview && c && (
+            <section className="section-card" aria-label="Preview">
+              <div className="section-card-head">
+                <div>
+                  <h2>{preview.api.title} <span className="pill mono">{preview.api.version}</span></h2>
+                  <p>{`${preview.api.spec} · ${count(preview.api.operations, "operation")} · ${count(preview.api.servers, "server")}`}</p>
+                </div>
+                <span className="pill">{`${c.new} new · ${c.changed} changed · ${c.removed} removed · ${c.unchanged} unchanged`}</span>
+              </div>
+              <div className="section-card-body">
+                {preview.synced && (
+                  <p className="muted small">Last synced {ago(preview.synced.syncedAt)} from {preview.synced.source ?? "an uploaded or pasted document"}.</p>
+                )}
+                <div className="table-wrap">
+                  <table aria-label="Operations">
+                    <thead>
+                      <tr><th>Change</th><th>Method</th><th>Path</th><th>Name</th><th>Folder</th><th>Delete</th></tr>
+                    </thead>
+                    <tbody>
+                      {preview.operations.map((o) => (
+                        <tr key={o.key}>
+                          <td>
+                            <span className={`pill op-${o.state}`}>{LABEL[o.state]}</span>
+                            {o.state === "removed" && <span className="muted small"> not in the API</span>}
+                          </td>
+                          <td><span className="pill mono">{o.method}</span></td>
+                          <td><code>{o.path}</code></td>
+                          <td>{o.name}</td>
+                          <td className="muted">{o.folder}</td>
+                          <td>
+                            {o.state === "removed" && (
+                              <input type="checkbox" aria-label={`Delete ${o.name}`} checked={remove.has(o.key)} onChange={(e) => tick(o.key, e.target.checked)} />
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="muted small">Nothing is written until you apply. A removed operation is deleted only when ticked; otherwise its notebook is kept and marked “not in the API”.</p>
+                <div className="toolbar" style={{ marginBottom: 0 }}>
+                  <label className="inline">
+                    Category{" "}
+                    <input aria-label="Category" maxLength={64} placeholder="e.g. Payments/Cards" value={category} onChange={(e) => setCategory(e.target.value)} />
+                    <span className="muted small">Where the API Reference lists this API; empty: none.</span>
+                  </label>
+                  <button type="button" className="btn primary" disabled={busy} onClick={() => void onApply()}>Apply</button>
+                </div>
+              </div>
+            </section>
+          )}
+          {done && (
+            <p role="status" className="ok-banner">
+              {`Imported: ${done.created} new, ${done.updated} updated, ${done.deleted} deleted, ${done.kept} kept as not in the API, ${done.unchanged} unchanged.`}{" "}
+              <Link to={`${base}/api`}>Open its API Reference</Link>
+            </p>
+          )}
+        </div>
       </Layout>
     </Screen>
   );

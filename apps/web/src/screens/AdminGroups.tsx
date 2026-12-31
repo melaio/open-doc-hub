@@ -3,6 +3,7 @@
 // API-GROUP-CREATE, API-GROUP-GET, API-GROUP-UPDATE, API-GROUP-DELETE, API-GROUP-MEMBER-SET, API-GROUP-MEMBER-REMOVE).
 import { useEffect, useState, type FormEvent } from "react";
 import * as api from "../api";
+import { UsersIcon } from "../Icon";
 import { Layout } from "../Layout";
 import { Screen } from "../Screen";
 import { useSession } from "../session";
@@ -93,73 +94,121 @@ export function AdminGroups() {
           <p className="error" role="alert">Only an org admin manages groups.</p>
         ) : (
           <>
-            <form className="inline" onSubmit={create}>
-              <input aria-label="New group name" placeholder="group name" maxLength={60} value={newName} onChange={(e) => setNewName(e.target.value)} required />
-              <button className="btn primary" disabled={!newName.trim()}>+ Create group</button>
+            <form className="toolbar" onSubmit={create}>
+              <div className="inline" style={{ flex: 1 }}>
+                <input aria-label="New group name" placeholder="group name" maxLength={60} value={newName} onChange={(e) => setNewName(e.target.value)} required style={{ minWidth: 220 }} />
+                <button className="btn primary" disabled={!newName.trim()}>+ Create group</button>
+              </div>
             </form>
             {shown && <p className="error" role="alert">{shown}</p>}
-            {done && <p className="ok" role="status">{done}</p>}
-            {groups.data?.length === 0 && <p className="muted">No group yet.</p>}
-            {!!groups.data?.length && (
-              <table aria-label="Groups">
-                <thead>
-                  <tr><th>Group</th><th>Members</th></tr>
-                </thead>
-                <tbody>
-                  {groups.data.map((x) => (
-                    <tr key={x.id} aria-selected={x.id === selected}>
-                      <td><button type="button" className="btn ghost small" onClick={() => setSelected(x.id)}>{x.name}</button></td>
-                      <td>{membersLabel(x.members ?? 0)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            {done && <p className="ok-banner" role="status">{done}</p>}
+            {groups.data?.length === 0 && (
+              <div className="empty-state">
+                <UsersIcon className="icon empty-icon" />
+                <p className="muted">No group yet.</p>
+              </div>
             )}
-            {g && (
-              <section aria-label={`Group ${g.name}`}>
-                <h2>{g.name}</h2>
-                <form className="inline" onSubmit={rename}>
-                  <input aria-label="Group name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} required />
-                  <button className="btn" disabled={!name.trim() || name.trim() === g.name}>Rename</button>
-                </form>
-                <h3>Members</h3>
-                <form className="inline" onSubmit={addMember}>
-                  <input type="email" aria-label="Member email" placeholder="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-                  <button className="btn" disabled={!email.trim()}>+ Add member</button>
-                </form>
-                {g.members.length === 0 && <p className="muted">No member yet.</p>}
-                {g.members.length > 0 && (
-                  <table aria-label="Members">
+            {!!groups.data?.length && (
+              <div className="group-layout">
+                <div className="table-wrap">
+                  <table aria-label="Groups">
                     <thead>
-                      <tr><th>Name</th><th>Email</th><th /></tr>
+                      <tr><th>Group</th><th>Members</th></tr>
                     </thead>
                     <tbody>
-                      {g.members.map((m) => (
-                        <tr key={m.id}>
-                          <td>{m.name}{m.disabled && <span className="pill bad-pill">disabled</span>}</td>
-                          <td>{m.email}</td>
-                          <td>
-                            <button
-                              type="button"
-                              className="btn small danger"
-                              aria-label={`Remove ${m.email}`}
-                              onClick={() => void act(() => api.removeGroupMember(g.id, m.email), `Removed ${m.email} from ${g.name}`)}
-                            >
-                              Remove
-                            </button>
-                          </td>
+                      {groups.data.map((x) => (
+                        <tr key={x.id} aria-selected={x.id === selected} className={x.id === selected ? "group-row-active" : undefined}>
+                          <td><button type="button" className="btn ghost small" onClick={() => setSelected(x.id)}>{x.name}</button></td>
+                          <td className="muted small">{membersLabel(x.members ?? 0)}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
+                </div>
+                {!g ? (
+                  <div className="empty-state">
+                    <UsersIcon className="icon empty-icon" />
+                    <p className="muted">Select a group to manage its name and members.</p>
+                  </div>
+                ) : (
+                  <section className="section-stack" aria-label={`Group ${g.name}`}>
+                    <div className="section-card">
+                      <div className="section-card-head">
+                        <div>
+                          <h2>{g.name}</h2>
+                          <p>Rename this group.</p>
+                        </div>
+                      </div>
+                      <div className="section-card-body">
+                        <form className="inline" onSubmit={rename}>
+                          <input aria-label="Group name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} required />
+                          <button className="btn" disabled={!name.trim() || name.trim() === g.name}>Rename</button>
+                        </form>
+                      </div>
+                    </div>
+                    <div className="section-card">
+                      <div className="section-card-head">
+                        <div>
+                          <h3>Members</h3>
+                        </div>
+                        <span className="pill">{g.members.length}</span>
+                      </div>
+                      <div className="section-card-body">
+                        <form className="inline" onSubmit={addMember}>
+                          <input type="email" aria-label="Member email" placeholder="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                          <button className="btn" disabled={!email.trim()}>+ Add member</button>
+                        </form>
+                        {g.members.length === 0 && (
+                          <div className="empty-state">
+                            <p className="muted">No member yet.</p>
+                          </div>
+                        )}
+                        {g.members.length > 0 && (
+                          <div className="table-wrap">
+                            <table aria-label="Members">
+                              <thead>
+                                <tr><th>Name</th><th>Email</th><th /></tr>
+                              </thead>
+                              <tbody>
+                                {g.members.map((m) => (
+                                  <tr key={m.id}>
+                                    <td>{m.name}{m.disabled && <> <span className="pill bad-pill">disabled</span></>}</td>
+                                    <td className="muted">{m.email}</td>
+                                    <td className="actions">
+                                      <button
+                                        type="button"
+                                        className="btn small danger"
+                                        aria-label={`Remove ${m.email}`}
+                                        onClick={() => void act(() => api.removeGroupMember(g.id, m.email), `Removed ${m.email} from ${g.name}`)}
+                                      >
+                                        Remove
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="section-card danger-card">
+                      <div className="section-card-head">
+                        <div>
+                          <h3>Delete group</h3>
+                          <p>Docs shared only with this group go back to workspace members.</p>
+                        </div>
+                      </div>
+                      <div className="section-card-body">
+                        <form className="inline" onSubmit={remove}>
+                          <input aria-label="Type the group name to confirm" placeholder={g.name} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+                          <button className="btn danger" disabled={confirm.trim() !== g.name}>Delete group</button>
+                        </form>
+                      </div>
+                    </div>
+                  </section>
                 )}
-                <h3>Delete group</h3>
-                <p className="muted">Docs shared only with this group go back to workspace members.</p>
-                <form className="inline" onSubmit={remove}>
-                  <input aria-label="Type the group name to confirm" placeholder={g.name} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-                  <button className="btn danger" disabled={confirm.trim() !== g.name}>Delete group</button>
-                </form>
-              </section>
+              </div>
             )}
           </>
         )}

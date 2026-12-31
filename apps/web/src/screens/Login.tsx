@@ -1,7 +1,7 @@
 // SCR-AUTH-LOGIN — sign in with a local account (API-AUTH-LOGIN; US-H1.6/AC1)
 import { useState, type FormEvent } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { MelaioLogo } from "../MelaioLogo";
+import { HubMark } from "../brand";
 import { Screen } from "../Screen";
 import { useSession } from "../session";
 import { messageOf } from "../util";
@@ -32,7 +32,7 @@ export function Login() {
       <div className="login-glow" aria-hidden="true" />
       <form className="card login" onSubmit={submit} aria-busy={busy}>
         <div className="login-brand">
-          <MelaioLogo className="login-brand-logo" />
+          <HubMark className="login-brand-logo" />
           <span className="login-brand-name">Open Doc Hub</span>
         </div>
         <div className="login-head">

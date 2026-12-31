@@ -93,10 +93,10 @@ describe("US-H7.1 SCR-MANAGE-SHELL", () => {
     expect(document.querySelectorAll(".side")).toHaveLength(1);
   });
 
-  it("AC3: an org admin gets Users and Groups", async () => {
+  it("AC3: an org admin gets Users, Groups and Branding", async () => {
     admin = true;
     const view = open("/w/w/manage/users");
-    expect(names(await sidebar()).slice(-2)).toEqual(["Users", "Groups"]);
+    expect(names(await sidebar()).slice(-3)).toEqual(["Users", "Groups", "Branding"]);
     await waitFor(() => expect(inShell("SCR-ADMIN-USERS")).not.toBeNull());
     view.unmount();
     open("/w/w/manage/groups");

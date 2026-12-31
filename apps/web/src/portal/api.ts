@@ -1,10 +1,11 @@
 // The guide endpoints as the docs portal calls them (US-H2.1). Each function names the endpoint it calls (AGENTS.md).
 import type { TextQuote } from "@beepost-hub/format";
-import { enc, filePath, send } from "../api";
+import { enc, filePath, send, type GroupListed } from "../api";
 
-export interface GuidePage { kind: "page"; path: string; title: string; order?: number }
+/** editable: false in a folder whose editors leave the caller out (UC-004). */
+export interface GuidePage { kind: "page"; path: string; title: string; order?: number; editable?: false }
 /** page: the folder's own page (its index.md or README.md), not among its children (US-H7.3). */
-export interface GuideGroup { kind: "group"; path: string; title: string; order?: number; page?: string; children: GuideNode[] }
+export interface GuideGroup { kind: "group"; path: string; title: string; order?: number; page?: string; editable?: false; children: GuideNode[] }
 export type GuideNode = GuidePage | GuideGroup;
 export interface Guide {
   path: string;
@@ -26,6 +27,24 @@ const guidesUrl = (ws: string): string => `/api/workspaces/${enc(ws)}/guides`;
 export async function getGuideTree(ws: string): Promise<{ tree: GuideNode[]; audiences: Record<string, Audience> }> {
   const data = (await (await send("GET", guidesUrl(ws))).json()) as { tree: GuideNode[]; audiences?: Record<string, Audience> };
   return { tree: data.tree, audiences: data.audiences ?? {} };
+}
+
+/**
+ * UC-004: who edits a guide folder: its own groups (null: no limit of its own), the ones that count (null: every editor;
+ * none: owners only) and the folder those come from.
+ */
+export interface FolderEditors { folder: string; own: GroupListed[] | null; effective: GroupListed[] | null; from: string | null }
+
+const folderEditorsUrl = (ws: string, folder: string): string => `/api/workspaces/${enc(ws)}/guide-editors?folder=${enc(folder)}`;
+
+// API-FOLDER-EDITORS-GET
+export async function getFolderEditors(ws: string, folder: string): Promise<FolderEditors> {
+  return (await send("GET", folderEditorsUrl(ws, folder))).json() as Promise<FolderEditors>;
+}
+
+// API-FOLDER-EDITORS-SET — groups: the group ids, or null to remove the folder's limit
+export async function setFolderEditors(ws: string, folder: string, groups: string[] | null): Promise<FolderEditors> {
+  return (await send("PUT", folderEditorsUrl(ws, folder), { json: { groups } })).json() as Promise<FolderEditors>;
 }
 
 // API-GUIDE-MOVE — renames or moves a page, or a folder and all it holds; its audience settings follow (US-H5.2). kind:

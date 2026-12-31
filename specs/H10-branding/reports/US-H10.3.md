@@ -1,0 +1,216 @@
+
+
+## Verify results
+
+verify: wait · commit 3bd1de3d · diff e5df9526 · round 0 · by you · 2026-12-31 09:13
+
+Run by Melaio, not by a model, on 2026-12-31 09:13: a batch of 1 built story (US-H10.3), in the main checkout. Each command ran once for the batch, once more when it failed; a passing command ticks the criteria it proves, a failing one unticks them.
+
+The report's `## Verify` section names no command: nothing ran for this story.
+
+## Domain delta
+
+Worked out by Melaio, not by a model: `docs/domain/` against the story's base 3bd1de3.
+
+- **ADDED** `UC-002:main` (docs/domain/UC-002-bring-docs-from-several-repositories.md:15)
+  - New: (proposed) The owner gives a repository's address, branch and credential, and the folder it is shown at: the root or any other. (proposed) The hub fetches it and shows its pages at that folder, beside those of the other repositories. (proposed) The owner sees every repository of the workspace with its folder, last pull and last error.
+- **ADDED** `UC-002:1a` (docs/domain/UC-002-bring-docs-from-several-repositories.md:20)
+  - New: (proposed) The owner gives a list of repositories that share one token and a parent folder: each is attached at the parent folder plus the repository's name, and the hub says for each one whether it worked.
+- **ADDED** `UC-002:3a` (docs/domain/UC-002-bring-docs-from-several-repositories.md:21)
+  - New: (proposed) The owner detaches a repository: its pages stay as the workspace's own when no repository is at the root, else they go to the trash. The hub says which before the owner confirms.
+- **ADDED** `UC-002:E1` (docs/domain/UC-002-bring-docs-from-several-repositories.md:24)
+  - New: (proposed) The folder has another repository, or is inside or around one that isn't the root's: it is refused and nothing changes.
+- **ADDED** `UC-002:E2` (docs/domain/UC-002-bring-docs-from-several-repositories.md:25)
+  - New: (proposed) The folder already has pages of the workspace's own: the hub says how many and asks to confirm; once the repository is fetched they go to the trash.
+- **ADDED** `UC-002:E3` (docs/domain/UC-002-bring-docs-from-several-repositories.md:26)
+  - New: (proposed) The folder already has pages of the root's repository: it is refused, and the hub names the root's repository.
+- **ADDED** `UC-002:E4` (docs/domain/UC-002-bring-docs-from-several-repositories.md:27)
+  - New: (proposed) The folder is shared with groups or the public: the hub says who will read the repository's pages and asks to confirm.
+- **ADDED** `UC-002:E5` (docs/domain/UC-002-bring-docs-from-several-repositories.md:28)
+  - New: (proposed) The repository can't be fetched, is too big or lacks the docs folder: the hub says why, and the workspace stays as it was.
+- **ADDED** `UC-002:RULE-01` (docs/domain/UC-002-bring-docs-from-several-repositories.md:34)
+  - New: (proposed) A folder of a workspace has at most one repository, and only the root's repository may have others below it.
+- **ADDED** `UC-002:RULE-02` (docs/domain/UC-002-bring-docs-from-several-repositories.md:35)
+  - New: (proposed) A repository's pages take the audience of the folder it is shown at, which is members only unless an owner shared it.
+- **ADDED** `UC-002:RULE-03` (docs/domain/UC-002-bring-docs-from-several-repositories.md:36)
+  - New: (proposed) Only owners attach and detach repositories, and nobody is shown a stored credential.
+- **ADDED** `UC-002:RULE-04` (docs/domain/UC-002-bring-docs-from-several-repositories.md:37)
+  - New: (proposed) A workspace with one repository attached before this change keeps its pages, credential, history and webhook address.
+- **ADDED** `UC-002/AC1` (docs/domain/UC-002-bring-docs-from-several-repositories.md:40)
+  - New: (proposed) (main, RULE-01) **Given** a repository at the root **When** the owner attaches a second one at services/billing **Then** the content tree shows its pages there and every page of the root as before
+- **ADDED** `UC-002/AC2` (docs/domain/UC-002-bring-docs-from-several-repositories.md:41)
+  - New: (proposed) (main) **Given** a workspace with no repository at the root and two at services/a and services/b **When** a member opens the tree **Then** both are shown in the folder services, beside the workspace's own pages
+- **ADDED** `UC-002/AC3` (docs/domain/UC-002-bring-docs-from-several-repositories.md:42)
+  - New: (proposed) (1a) **Given** three addresses, one of them wrong, a shared token and the parent folder services **When** the owner attaches the list **Then** two are shown at services/<name> and the third is reported with its reason
+- **ADDED** `UC-002/AC4` (docs/domain/UC-002-bring-docs-from-several-repositories.md:43)
+  - New: (proposed) (3a) **Given** no repository at the root **When** the owner detaches services/billing **Then** its pages stay, as the workspace's own
+- **ADDED** `UC-002/AC5` (docs/domain/UC-002-bring-docs-from-several-repositories.md:44)
+  - New: (proposed) (3a) **Given** a repository at the root **When** the owner detaches services/billing **Then** the hub said beforehand its pages go to the trash, and they can be restored from there
+- **ADDED** `UC-002/AC6` (docs/domain/UC-002-bring-docs-from-several-repositories.md:45)
+  - New: (proposed) (E1, RULE-01) **Given** a repository at services/billing **When** the owner attaches another at services/billing, services or services/billing/api **Then** each is refused and nothing changes
+- **ADDED** `UC-002/AC7` (docs/domain/UC-002-bring-docs-from-several-repositories.md:46)
+  - New: (proposed) (E2) **Given** two own pages under services/billing **When** the owner attaches a repository there **Then** they are told of 2 pages and asked, and after confirming the pages are in the trash
+- **ADDED** `UC-002/AC8` (docs/domain/UC-002-bring-docs-from-several-repositories.md:47)
+  - New: (proposed) (E3) **Given** the root's repository has pages under services/billing **When** the owner attaches a repository there **Then** it is refused and names the root's repository
+- **ADDED** `UC-002/AC9` (docs/domain/UC-002-bring-docs-from-several-repositories.md:48)
+  - New: (proposed) (E4, RULE-02) **Given** the folder services is public **When** the owner attaches a repository at services/billing **Then** they are told its pages will be public, and nothing is attached until they confirm
+- **ADDED** `UC-002/AC10` (docs/domain/UC-002-bring-docs-from-several-repositories.md:49)
+  - New: (proposed) (E5) **Given** a repository that can't be reached or is over the size limit **When** the owner attaches it **Then** they see why, and the tree and the other repositories are unchanged
+- **ADDED** `UC-002/AC11` (docs/domain/UC-002-bring-docs-from-several-repositories.md:50)
+  - New: (proposed) (RULE-03) **Given** an editor **When** they attach or detach a repository **Then** they are refused; the list they see has no token or private key
+- **ADDED** `UC-002/AC12` (docs/domain/UC-002-bring-docs-from-several-repositories.md:51)
+  - New: (proposed) (RULE-04) **Given** a hub with a repository attached before the update **When** the new version starts **Then** its pages, credential and sync history are there, and a push to the webhook address stored at the git host is still pulled
+- **ADDED** `UC-002/AC13` (docs/domain/UC-002-bring-docs-from-several-repositories.md:52)
+  - New: (proposed) (main) **Given** several repositories, one of them failing **When** a member opens SCR-MANAGE-SOURCES **Then** each has a row with its folder, address, last pull and last error, and the failing one stands out
+- **ADDED** `UC-003:main` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:15)
+  - New: (proposed) The editor changes, adds or deletes a page on the web or through MCP. (proposed) The hub commits it in the page's repository, in the editor's name, and pushes it there. (proposed) The answer says which repository took the change.
+- **ADDED** `UC-003:1a` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:20)
+  - New: (proposed) The change is pushed to a repository from elsewhere: the hub pulls that repository, by its webhook, the schedule or a button, and shows the change.
+- **ADDED** `UC-003:1b` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:21)
+  - New: (proposed) The editor moves a page to a folder of another repository: it is added there and removed from its old one, one commit in each.
+- **ADDED** `UC-003:E1` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:24)
+  - New: (proposed) A repository can't be reached: its pages stay readable, a change to them is kept and pushed later, and the other repositories go on as normal.
+- **ADDED** `UC-003:E2` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:25)
+  - New: (proposed) The editor moves, renames or deletes a folder where a repository is attached, or one that holds such a folder: it is refused, and the hub says which repository is there.
+- **ADDED** `UC-003:E3` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:26)
+  - New: (proposed) A move between repositories fails halfway: the page is still in at least one of them, and the editor is told where.
+- **ADDED** `UC-003:E4` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:27)
+  - New: (proposed) The root's repository gets pages in a folder where another repository is shown: the attached one is shown, and the root's repository has a warning that names the folder.
+- **ADDED** `UC-003:RULE-01` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:33)
+  - New: (proposed) A change to a page is committed only in the repository that page is shown from.
+- **ADDED** `UC-003:RULE-02` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:34)
+  - New: (proposed) Work on one repository never waits for work on another, except for a move between the two.
+- **ADDED** `UC-003:RULE-03` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:35)
+  - New: (proposed) A webhook call pulls only the repository it is signed for.
+- **ADDED** `UC-003/AC1` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:38)
+  - New: (proposed) (main, RULE-01) **Given** repositories at the root and at services/billing **When** an editor saves services/billing/setup on the web **Then** the billing repository has one new commit in the editor's name and the root's has none
+- **ADDED** `UC-003/AC2` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:39)
+  - New: (proposed) (main, RULE-01) **Given** the same **When** an AI tool with an editor token creates services/billing/faq **Then** it is committed and pushed to the billing repository, and the answer names it
+- **ADDED** `UC-003/AC3` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:40)
+  - New: (proposed) (1a, RULE-03) **Given** two repositories with a webhook each **When** a push to the first calls its webhook **Then** only the first is pulled, its page changes in the hub and in search, and a call signed with the other's secret is refused
+- **ADDED** `UC-003/AC4` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:41)
+  - New: (proposed) (1b) **Given** a page in the root's repository **When** the editor moves it to services/billing **Then** it is in the billing repository and gone from the root's, and its audience, comments and old address follow as in a move inside one repository
+- **ADDED** `UC-003/AC5` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:42)
+  - New: (proposed) (E1, RULE-02) **Given** one repository that hangs until its time limit **When** a page of another is saved and pulled **Then** both finish without waiting for it
+- **ADDED** `UC-003/AC6` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:43)
+  - New: (proposed) (E1) **Given** an unreachable repository **When** an editor saves one of its pages **Then** the change is kept, the editor is told it isn't pushed yet, and it is pushed once the repository is back
+- **ADDED** `UC-003/AC7` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:44)
+  - New: (proposed) (E2) **Given** a repository at services/billing **When** an editor renames, moves or deletes services/billing or services **Then** it is refused with that repository named, and no file changes
+- **ADDED** `UC-003/AC8` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:45)
+  - New: (proposed) (E3) **Given** a move between repositories **When** removing the page from its old place fails **Then** the page is in the new repository, still in the old one, and the editor is told so
+- **ADDED** `UC-003/AC9` (docs/domain/UC-003-change-a-page-in-its-own-repository.md:46)
+  - New: (proposed) (E4) **Given** a repository at services/billing **When** a pull of the root's brings services/billing/old.md **Then** the billing repository's pages are shown, old.md is not, and the root's repository shows a warning with the folder
+- **ADDED** `UC-004:main` (docs/domain/UC-004-limit-who-edits-a-folder.md:15)
+  - New: The owner picks a guide folder and the groups that may edit it. Editors in one of those groups, and owners, change the folder's pages as before. Other editors read the pages and see who edits them, with no way to edit.
+- **ADDED** `UC-004:1a` (docs/domain/UC-004-limit-who-edits-a-folder.md:20)
+  - New: The owner sets other groups on a folder below: there, those groups count instead.
+- **ADDED** `UC-004:1b` (docs/domain/UC-004-limit-who-edits-a-folder.md:21)
+  - New: The owner removes the limit: the folder follows the one above, else every editor may edit it.
+- **ADDED** `UC-004:E1` (docs/domain/UC-004-limit-who-edits-a-folder.md:24)
+  - New: An editor outside the groups writes in the folder through the API or an AI tool: it is refused with the groups that may, and nothing changes.
+- **ADDED** `UC-004:E2` (docs/domain/UC-004-limit-who-edits-a-folder.md:25)
+  - New: An editor moves a page or folder into or out of a folder they can't edit: it is refused and nothing moves.
+- **ADDED** `UC-004:E3` (docs/domain/UC-004-limit-who-edits-a-folder.md:26)
+  - New: A chosen group is deleted: the folder stays limited to the groups left, or to owners when none is.
+- **ADDED** `UC-004:RULE-01` (docs/domain/UC-004-limit-who-edits-a-folder.md:32)
+  - New: A folder's groups only narrow who edits: someone who isn't an editor of the workspace can't edit through a group.
+- **ADDED** `UC-004:RULE-02` (docs/domain/UC-004-limit-who-edits-a-folder.md:33)
+  - New: The limit of the nearest folder counts, for every page below it.
+- **ADDED** `UC-004:RULE-03` (docs/domain/UC-004-limit-who-edits-a-folder.md:34)
+  - New: An API token edits a limited folder only when its user is in one of the groups or the token has the owner role.
+- **ADDED** `UC-004:RULE-04` (docs/domain/UC-004-limit-who-edits-a-folder.md:35)
+  - New: Pulling a repository updates a limited folder whoever wrote the commit.
+- **ADDED** `UC-004/AC1` (docs/domain/UC-004-limit-who-edits-a-folder.md:38)
+  - New: (main) **Given** services/billing limited to Billing team **When** an editor in that group and one outside it each save a page there **Then** the first is saved and the second refused, and both can still read it
+- **ADDED** `UC-004/AC2` (docs/domain/UC-004-limit-who-edits-a-folder.md:39)
+  - New: (1a, RULE-02) **Given** services limited to Platform and services/billing to Billing team **When** a Platform editor saves under services/billing **Then** they are refused, and they can save under services/search
+- **ADDED** `UC-004/AC3` (docs/domain/UC-004-limit-who-edits-a-folder.md:40)
+  - New: (1b) **Given** a limited folder **When** the owner removes the limit **Then** every editor can edit it on the next request
+- **ADDED** `UC-004/AC4` (docs/domain/UC-004-limit-who-edits-a-folder.md:41)
+  - New: (E1, RULE-03) **Given** an editor token of a user outside the group **When** an AI tool creates, updates or deletes a guide there **Then** it is told which groups may, and nothing changes; an owner's editor token is refused too
+- **ADDED** `UC-004/AC5` (docs/domain/UC-004-limit-who-edits-a-folder.md:42)
+  - New: (E1) **Given** the same user **When** they upload an image, make a folder or restore a page from the trash there **Then** each is refused
+- **ADDED** `UC-004/AC6` (docs/domain/UC-004-limit-who-edits-a-folder.md:43)
+  - New: (E2) **Given** a page outside the folder and one inside **When** an editor outside the group moves the first in or the second out **Then** both moves are refused and both pages stay
+- **ADDED** `UC-004/AC7` (docs/domain/UC-004-limit-who-edits-a-folder.md:44)
+  - New: (E3) **Given** a folder limited to one group **When** an org admin deletes the group **Then** only owners can edit the folder
+- **ADDED** `UC-004/AC8` (docs/domain/UC-004-limit-who-edits-a-folder.md:45)
+  - New: (RULE-01) **Given** a viewer in Billing team **When** they save a page in the folder **Then** they are refused
+- **ADDED** `UC-004/AC9` (docs/domain/UC-004-limit-who-edits-a-folder.md:46)
+  - New: (RULE-04) **Given** a limited folder of an attached repository **When** a commit pushed from elsewhere is pulled **Then** the page changes in the hub
+- **ADDED** `UC-004/AC10` (docs/domain/UC-004-limit-who-edits-a-folder.md:47)
+  - New: (main) **Given** an editor outside the group on SCR-MANAGE-CONTENT **When** they open a page of the folder **Then** they see who edits it, and no edit, new, move or delete action
+- **ADDED** `UC-004/AC11` (docs/domain/UC-004-limit-who-edits-a-folder.md:48)
+  - New: (main, 1b) **Given** an owner on SCR-MANAGE-CONTENT **When** they open a folder's menu **Then** they can choose its groups or remove the limit, and an editor has no such choice
+- **ADDED** `UC-004/AC12` (docs/domain/UC-004-limit-who-edits-a-folder.md:49)
+  - New: (main, RULE-02) **Given** a limited folder **When** an owner renames or moves it **Then** its limit goes with it
+- **ADDED** `UC-005:main` (docs/domain/UC-005-read-a-guide.md:15)
+  - New: (proposed) The reader opens a guide and sees each callout as a box that names its type: Note, Tip, Important, Warning or Caution. (proposed) They unfold a section to read what is in it. (proposed) They pick a tab of a code box and see and copy that variant. (proposed) At the end of the page they go to the previous or the next page of the sidebar.
+- **ADDED** `UC-005:2a` (docs/domain/UC-005-read-a-guide.md:21)
+  - New: (proposed) A link to a heading, or a comment's notification, leads into a folded section: it unfolds and the passage is shown.
+- **ADDED** `UC-005:3a` (docs/domain/UC-005-read-a-guide.md:22)
+  - New: (proposed) Another code box, on this page or the next ones, has a tab with the label they picked: it shows that tab.
+- **ADDED** `UC-005:4a` (docs/domain/UC-005-read-a-guide.md:23)
+  - New: (proposed) The page is the first or the last of the sidebar: only the other link shows.
+- **ADDED** `UC-005:E1` (docs/domain/UC-005-read-a-guide.md:26)
+  - New: (proposed) A quote starts with a type the hub doesn't know: it shows as an ordinary quote, as it is written.
+- **ADDED** `UC-005:E2` (docs/domain/UC-005-read-a-guide.md:27)
+  - New: (proposed) A foldable section is never closed: its content shows unfolded and no text is lost.
+- **ADDED** `UC-005:E3` (docs/domain/UC-005-read-a-guide.md:28)
+  - New: (proposed) A labelled code block has no other one next to it: it shows as an ordinary code box with the label as its title.
+- **ADDED** `UC-005:RULE-01` (docs/domain/UC-005-read-a-guide.md:34)
+  - New: (proposed) The portal, the public site and the editor's preview show the blocks of a guide the same way.
+- **ADDED** `UC-005:RULE-02` (docs/domain/UC-005-read-a-guide.md:35)
+  - New: (proposed) Of the raw HTML in a guide, only a foldable section and its title are shown; everything else is dropped.
+- **ADDED** `UC-005:RULE-03` (docs/domain/UC-005-read-a-guide.md:36)
+  - New: (proposed) Previous and next lead only to pages the reader may read, in the order of the sidebar they see.
+- **ADDED** `UC-005:RULE-04` (docs/domain/UC-005-read-a-guide.md:37)
+  - New: (proposed) The marker of a known callout type is never shown as text on the page, in a search result or in the page's description.
+- **ADDED** `UC-005/AC1` (docs/domain/UC-005-read-a-guide.md:40)
+  - New: (proposed) (main, RULE-01) **Given** a guide with one callout of each of the five types **When** it is opened in the portal, on the public site and in the editor's preview **Then** each shows a box with the type's name and its Markdown, links and lists included
+- **ADDED** `UC-005/AC2` (docs/domain/UC-005-read-a-guide.md:41)
+  - New: (proposed) (E1) **Given** a quote that starts with [!DANGER] **When** the page is opened **Then** it shows as an ordinary quote with that text
+- **ADDED** `UC-005/AC3` (docs/domain/UC-005-read-a-guide.md:42)
+  - New: (proposed) (RULE-04) **Given** a public guide that starts with a warning callout **When** it is found by search and its description is read **Then** neither holds [!WARNING], and a comment on a passage of the callout still finds it
+- **ADDED** `UC-005/AC4` (docs/domain/UC-005-read-a-guide.md:43)
+  - New: (proposed) (main) **Given** a details block with a summary and Markdown in it **When** the page is opened **Then** it is folded under its title and unfolds by mouse and keyboard, and one written with open starts unfolded
+- **ADDED** `UC-005/AC5` (docs/domain/UC-005-read-a-guide.md:44)
+  - New: (proposed) (RULE-02) **Given** a details block with an onclick attribute, a script and an iframe in it **When** the page is opened **Then** the section shows without any of the three
+- **ADDED** `UC-005/AC6` (docs/domain/UC-005-read-a-guide.md:45)
+  - New: (proposed) (2a) **Given** a heading and a commented passage inside a folded section **When** the reader opens a link to the heading, from On this page or another page, or the comment's notification **Then** the section unfolds and the heading or passage is in view
+- **ADDED** `UC-005/AC7` (docs/domain/UC-005-read-a-guide.md:46)
+  - New: (proposed) (E2) **Given** a details block with no closing tag **When** the page is opened **Then** its title and content show unfolded
+- **ADDED** `UC-005/AC8` (docs/domain/UC-005-read-a-guide.md:47)
+  - New: (proposed) (main) **Given** two code blocks in a row labelled npm and pnpm **When** the reader picks pnpm by mouse or arrow keys **Then** one box shows the pnpm code and Copy copies that code
+- **ADDED** `UC-005/AC9` (docs/domain/UC-005-read-a-guide.md:48)
+  - New: (proposed) (3a) **Given** the reader picked pnpm **When** they look at another box with a PNPM tab, open the next page or reload **Then** it shows pnpm, and a box without that label shows its first tab
+- **ADDED** `UC-005/AC10` (docs/domain/UC-005-read-a-guide.md:49)
+  - New: (proposed) (E3) **Given** a code block labelled npm with text after it **When** the page is opened **Then** it shows as one code box titled npm, without tabs
+- **ADDED** `UC-005/AC11` (docs/domain/UC-005-read-a-guide.md:50)
+  - New: (proposed) (main) **Given** a page in the middle of the sidebar **When** the reader reaches its end **Then** Previous and Next name the pages before and after it, a folder's own page coming before the pages in it, and open them
+- **ADDED** `UC-005/AC12` (docs/domain/UC-005-read-a-guide.md:51)
+  - New: (proposed) (4a) **Given** the first and the last page of the sidebar **When** each is opened **Then** the first has only Next and the last only Previous; a page that isn't in the sidebar has neither
+- **ADDED** `UC-005/AC13` (docs/domain/UC-005-read-a-guide.md:52)
+  - New: (proposed) (RULE-03) **Given** a public site with a private page between two public ones, in two languages **When** a visitor follows Next **Then** it skips the private page and never leaves the language they read
+- **ADDED** `UC-006:main` (docs/domain/UC-006-take-a-whole-site-as-text.md:15)
+  - New: (proposed) The reader, or their AI tool, opens the site's llms-full.txt. (proposed) They get the address and the Markdown of each public guide and API page, in the order of llms.txt.
+- **ADDED** `UC-006:2a` (docs/domain/UC-006-take-a-whole-site-as-text.md:19)
+  - New: (proposed) The site is larger than the file may be: it holds the pages that fit and ends with the addresses of the others.
+- **ADDED** `UC-006:E1` (docs/domain/UC-006-take-a-whole-site-as-text.md:22)
+  - New: (proposed) The site doesn't exist or has nothing public: the answer is the same "not found" for both.
+- **ADDED** `UC-006:E2` (docs/domain/UC-006-take-a-whole-site-as-text.md:23)
+  - New: (proposed) Too many requests come from one address: the answer says when to try again.
+- **ADDED** `UC-006:RULE-01` (docs/domain/UC-006-take-a-whole-site-as-text.md:29)
+  - New: (proposed) The file holds the pages llms.txt lists for a signed-out visitor and no other, whoever asks.
+- **ADDED** `UC-006:RULE-02` (docs/domain/UC-006-take-a-whole-site-as-text.md:30)
+  - New: (proposed) The text of the file is at most 5 MB, not counting the list of the pages left out, and no page is cut in the middle.
+- **ADDED** `UC-006/AC1` (docs/domain/UC-006-take-a-whole-site-as-text.md:33)
+  - New: (proposed) (main, RULE-01) **Given** a site with public and private guides and endpoints **When** a visitor and a signed-in owner each open llms-full.txt **Then** both get every page of llms.txt with its address and Markdown, and nothing of a private one
+- **ADDED** `UC-006/AC2` (docs/domain/UC-006-take-a-whole-site-as-text.md:34)
+  - New: (proposed) (main) **Given** a public site **When** llms.txt is opened **Then** it names the address of llms-full.txt
+- **ADDED** `UC-006/AC3` (docs/domain/UC-006-take-a-whole-site-as-text.md:35)
+  - New: (proposed) (2a, RULE-02) **Given** a site whose pages are over 5 MB together **When** llms-full.txt is opened **Then** it holds whole pages up to 5 MB and lists the address of each page left out
+- **ADDED** `UC-006/AC4` (docs/domain/UC-006-take-a-whole-site-as-text.md:36)
+  - New: (proposed) (E1) **Given** a site with nothing public and a name no site has **When** llms-full.txt of each is opened **Then** both answer the same 404
+- **ADDED** `UC-006/AC5` (docs/domain/UC-006-take-a-whole-site-as-text.md:37)
+  - New: (proposed) (E2) **Given** an address over the public site's rate limit **When** it opens llms-full.txt **Then** it is told when to try again

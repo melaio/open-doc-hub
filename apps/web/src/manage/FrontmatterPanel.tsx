@@ -26,7 +26,7 @@ export function FrontmatterPanel({ text, readOnly, onChange }: { text: string; r
 
   const disabled = readOnly || !valid;
   return (
-    <div className="fm-panel">
+    <div className="card fm-panel">
       <label>Title<input value={title} disabled={disabled} onChange={(e) => set({ title: e.target.value })} /></label>
       <label>
         Order
