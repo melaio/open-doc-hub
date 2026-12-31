@@ -42,7 +42,7 @@ export function deleteTools({ store, envSetup, ...deps }: DeleteDeps): Tool[] {
       },
       target: (a) => a.path,
       handler: async (a, { ws, principal }) => {
-        const id = await trashGuide(deps, ws, a.path, { ifMatch: a.version, user: principal.user.id });
+        const id = await trashGuide(deps, ws, a.path, { ifMatch: a.version, who: principal });
         return publicItem((await store.trashEntry(id))!);
       },
     }),

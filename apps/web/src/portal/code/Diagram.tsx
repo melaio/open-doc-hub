@@ -1,8 +1,8 @@
-// A guide's ```mermaid fence drawn as a diagram, in the same box as the code: Diagram / Code switch and copy in the
-// header. mermaid is loaded only when a page has one, with securityLevel "strict" (labels are escaped, no click
+// A guide's ```mermaid fence drawn as a diagram, straight on the page: no box, header or source around it.
+// mermaid is loaded only when a page has one, with securityLevel "strict" (labels are escaped, no click
 // handlers or scripts), the one place a guide's output is inserted as markup; when it can't draw, the source shows.
 import { useEffect, useId, useState } from "react";
-import { CodeBody, CopyButton, DiagramGlyph } from "./CodeBlock";
+import { CodeBlock } from "./CodeBlock";
 
 type Mermaid = (typeof import("mermaid"))["default"];
 
@@ -46,11 +46,13 @@ function mermaid(): Promise<Mermaid> {
   return ready;
 }
 
+/** A diagram's SVG, for the editor of SCR-MANAGE-CONTENT; `id` is one no element has. */
+export const diagramSvg = async (id: string, source: string): Promise<string> => (await (await mermaid()).render(id, source)).svg;
+
 export function Diagram({ source }: { source: string }) {
   const id = `mmd-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const [svg, setSvg] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const [view, setView] = useState<"diagram" | "code">("diagram");
 
   useEffect(() => {
     let live = true;
@@ -62,31 +64,17 @@ export function Diagram({ source }: { source: string }) {
     return () => { live = false; };
   }, [id, source]);
 
-  const code = view === "code" || failed;
-  return (
-    <div className="cb diagram" role="group" aria-label="Diagram">
-      <div className="cb-head">
-        <span className="cb-title"><DiagramGlyph />Diagram</span>
-        <div className="cb-tools">
-          {!failed && (
-            <div className="cb-switch" role="group" aria-label="View">
-              <button type="button" className={view === "diagram" ? "on" : undefined} aria-pressed={view === "diagram"} onClick={() => setView("diagram")}>Diagram</button>
-              <button type="button" className={view === "code" ? "on" : undefined} aria-pressed={view === "code"} onClick={() => setView("code")}>Code</button>
-            </div>
-          )}
-          <CopyButton text={source} what="the diagram source" />
-        </div>
-      </div>
-      {code ? (
-        <>
-          {failed && <p className="cb-note">This diagram could not be drawn; its source is below.</p>}
-          <CodeBody code={source} />
-        </>
-      ) : svg ? (
-        <div className="cb-body cb-diagram" dangerouslySetInnerHTML={{ __html: svg }} />
-      ) : (
-        <div className="cb-body cb-diagram"><p className="cb-note">Drawing…</p></div>
-      )}
-    </div>
+  if (failed) {
+    return (
+      <>
+        <p className="cb-note">This diagram could not be drawn; its source is below.</p>
+        <CodeBlock code={source} lang="mermaid" />
+      </>
+    );
+  }
+  return svg ? (
+    <div className="cb-diagram" role="group" aria-label="Diagram" dangerouslySetInnerHTML={{ __html: svg }} />
+  ) : (
+    <div className="cb-diagram" role="group" aria-label="Diagram"><p className="cb-note">Drawing…</p></div>
   );
 }

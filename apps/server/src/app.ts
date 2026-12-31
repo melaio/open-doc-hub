@@ -15,6 +15,7 @@ import { openDatabase } from "./db";
 import { Forges } from "./forge";
 import { ForgeAccounts } from "./forge/accounts";
 import { GitSources, type GitOptions } from "./git/source";
+import { editorRoutes } from "./routes/editors";
 import { forgeRoutes } from "./routes/forge";
 import { groupRoutes } from "./routes/groups";
 import { guideRoutes, trashGuide } from "./routes/guides";
@@ -62,6 +63,7 @@ import { HubError } from "./storage/errors";
 import { ApiRefStore } from "./storage/apiref";
 import { AudienceStore } from "./storage/audience";
 import { CommentStore } from "./storage/comments";
+import { FolderEditors } from "./storage/editors";
 import { FeedbackStore } from "./storage/feedback";
 import { InsightStore } from "./storage/insights";
 import { BrandStore } from "./storage/brand";
@@ -211,6 +213,9 @@ export async function buildApp(opts: HubOptions): Promise<FastifyInstance> {
 
     // US-H2.1: guides, beside the collections in each workspace's folder.
     const guides = new GuideStore(database, dataDir, maxBytes);
+    // UC-004: the groups that may edit a guide folder, asked before each write of a page, a file or a folder.
+    const editors = new FolderEditors(database, guides, auth);
+    guides.checkEdit = (who, ws, path, kind) => editors.check(who, ws, path, kind);
     // US-H7.5: SCR-MANAGE-SOURCES's git repository; made before the search index is built, as GuideStore reads the docs
     // from its folder. Attaching moves the pages already there to the trash, then the index is rebuilt.
     const sources = new GitSources(database, dataDir, secrets, guides, opts.git ?? {}, {
@@ -252,7 +257,8 @@ export async function buildApp(opts: HubOptions): Promise<FastifyInstance> {
     // US-H3.2: SCR-WORKSPACE-TRASH.
     await app.register(trashRoutes, { store, auth, search, envSetup, guides, audiences, slugs });
     await app.register(notebookRoutes, { store, search, envSetup });
-    await app.register(guideRoutes, { guides, search, audiences, publish, slugs, ...(opts.assetMaxBytes ? { assetMaxBytes: opts.assetMaxBytes } : {}) });
+    await app.register(guideRoutes, { guides, search, audiences, publish, editors, slugs, ...(opts.assetMaxBytes ? { assetMaxBytes: opts.assetMaxBytes } : {}) });
+    await app.register(editorRoutes, { editors });
     await app.register(sourceRoutes, { sources });
     // US-H7.6/AC3: the scheduled pulls; closing the hub stops them and waits for the git work in progress.
     sources.start();

@@ -4,6 +4,7 @@
 // deleted notebooks and guides of the workspaces the caller edits; only an owner gets their Delete forever.
 import { useState } from "react";
 import * as api from "../api";
+import { TrashIcon } from "../Icon";
 import { Layout } from "../Layout";
 import { Screen } from "../Screen";
 import { messageOf, useLoad } from "../util";
@@ -74,31 +75,38 @@ export function WorkspaceTrash() {
           </div>
         </div>
         {shown && <p className="error" role="alert">{shown}</p>}
-        {done && <p className="ok" role="status">{done}</p>}
-        {items.data?.length === 0 && <p className="muted">The trash is empty.</p>}
+        {done && <p className="ok-banner" role="status">{done}</p>}
+        {items.data?.length === 0 && (
+          <div className="empty-state">
+            <TrashIcon className="icon empty-icon" />
+            <p className="muted">The trash is empty.</p>
+          </div>
+        )}
         {!!items.data?.length && (
-          <table aria-label="Trash">
-            <thead>
-              <tr><th>Name</th><th>Kind</th><th>Deleted</th><th>Deleted by</th><th>Deleted for good on</th><th /></tr>
-            </thead>
-            <tbody>
-              {items.data.map((i) => (
-                <tr key={i.id}>
-                  <td>{labelOf(i)}</td>
-                  <td>{KIND[i.kind]}</td>
-                  <td>{day(i.deletedAt)}</td>
-                  <td>{i.deletedBy ? i.deletedBy.name || i.deletedBy.email : "—"}</td>
-                  <td>{day(i.purgeAt)}</td>
-                  <td className="actions">
-                    <button type="button" className="btn small" aria-label={`Restore ${labelOf(i)}`} onClick={() => restore(i)}>Restore</button>
-                    {i.canPurge !== false && (
-                      <button type="button" className="btn small danger" aria-label={`Delete ${labelOf(i)} forever`} onClick={() => purge(i)}>Delete forever</button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-wrap">
+            <table aria-label="Trash">
+              <thead>
+                <tr><th>Name</th><th>Kind</th><th>Deleted</th><th>Deleted by</th><th>Deleted for good on</th><th /></tr>
+              </thead>
+              <tbody>
+                {items.data.map((i) => (
+                  <tr key={i.id}>
+                    <td><b>{labelOf(i)}</b></td>
+                    <td><span className="pill">{KIND[i.kind]}</span></td>
+                    <td className="muted">{day(i.deletedAt)}</td>
+                    <td>{i.deletedBy ? i.deletedBy.name || i.deletedBy.email : "—"}</td>
+                    <td className="muted">{day(i.purgeAt)}</td>
+                    <td className="actions">
+                      <button type="button" className="btn small" aria-label={`Restore ${labelOf(i)}`} onClick={() => restore(i)}>Restore</button>
+                      {i.canPurge !== false && (
+                        <button type="button" className="btn small danger" aria-label={`Delete ${labelOf(i)} forever`} onClick={() => purge(i)}>Delete forever</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Layout>
     </Screen>

@@ -983,6 +983,15 @@ export const DDL = [
       AND (n.at > page_feedback.at OR (n.at = page_feedback.at AND n.id > page_feedback.id))
   )`,
   "CREATE UNIQUE INDEX IF NOT EXISTS page_feedback_vote ON page_feedback (workspace_id, target_kind, target, user_id)",
+  // UC-004: the groups that may edit a guide folder (storage/editors.ts, raw SQL); path as in doc_audiences, group_ids JSON.
+  `CREATE TABLE IF NOT EXISTS folder_editors (
+    workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    path text NOT NULL,
+    group_ids text NOT NULL,
+    updated_by text,
+    updated_at text NOT NULL,
+    PRIMARY KEY (workspace_id, path)
+  )`,
   // US-H9.3: page views per page and day, and the searches that found nothing (storage/insights.ts, raw SQL). Counts
   // only: no reader is stored.
   `CREATE TABLE IF NOT EXISTS page_views (
@@ -1005,7 +1014,16 @@ export const DDL = [
     workspace_id text PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
     color text,
     logo text,
+    favicon text,
     title text,
+    updated_by text,
+    updated_at text NOT NULL
+  )`,
+  // US-H10.3: the hub's own logo and favicon (storage/brand.ts, raw SQL): one row, id 'hub'.
+  `CREATE TABLE IF NOT EXISTS hub_brand (
+    id text PRIMARY KEY,
+    logo text,
+    favicon text,
     updated_by text,
     updated_at text NOT NULL
   )`,
@@ -1031,6 +1049,8 @@ export const ADDED_COLUMNS: readonly { table: string; column: string; type: stri
   { table: "git_sources", column: "webhook_secret", type: "text" },
   // H14.1: the docs source of a sync event.
   { table: "git_sync_events", column: "source_id", type: "text" },
+  // US-H10.3: a workspace's favicon, on a workspace_brand table made by US-H10.2.
+  { table: "workspace_brand", column: "favicon", type: "text" },
 ];
 
 const SOURCE_COLUMNS = `state, url, branch, folder, credential, token, private_key, key_id, public_key, head, last_pull_at,

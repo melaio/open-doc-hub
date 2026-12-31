@@ -8,6 +8,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import * as api from "../api";
+import { CodeIcon } from "../Icon";
 import { Screen } from "../Screen";
 import { atLeast, messageOf, useLoad, useWorkspace } from "../util";
 import { ApiSourceForm } from "../WorkspaceNav";
@@ -17,35 +18,51 @@ export const when = (at: string | null): string => (at ? new Date(at).toLocaleSt
 const KIND_LABEL: Record<api.SyncKind, string> = { attach: "Attach", manual: "Pull now", webhook: "Webhook", schedule: "Schedule" };
 const RESULT_LABEL: Record<api.SyncResult, string> = { updated: "Updated", unchanged: "Unchanged", rebased: "Rebased", failed: "Failed" };
 
+const RESULT_PILL: Record<api.SyncResult, string> = { updated: "ok-pill", unchanged: "", rebased: "warn-pill", failed: "bad-pill" };
+
 /** US-H7.5/AC3: what API-SOURCE-GET answers; never a token or a private key. */
 function SourceDetails({ source }: { source: api.GitSource }) {
   return (
-    <dl aria-label="Attached repository">
-      <dt>URL</dt>
-      <dd><code>{source.url}</code></dd>
-      <dt>Branch</dt>
-      <dd>{source.branch}</dd>
-      <dt>Folder</dt>
-      <dd>{source.folder ?? "the whole repository"}</dd>
-      <dt>Credential</dt>
-      <dd>{CREDENTIAL_LABEL[source.credential]}</dd>
+    <dl className="kv-grid" aria-label="Attached repository">
+      <div className="kv-item full">
+        <dt>URL</dt>
+        <dd><code>{source.url}</code></dd>
+      </div>
+      <div className="kv-item">
+        <dt>Branch</dt>
+        <dd>{source.branch}</dd>
+      </div>
+      <div className="kv-item">
+        <dt>Folder</dt>
+        <dd>{source.folder ?? "the whole repository"}</dd>
+      </div>
+      <div className="kv-item">
+        <dt>Credential</dt>
+        <dd>{CREDENTIAL_LABEL[source.credential]}</dd>
+      </div>
+      <div className="kv-item">
+        <dt>Head commit</dt>
+        <dd><code>{source.head ? source.head.slice(0, 12) : "none"}</code></dd>
+      </div>
+      <div className="kv-item">
+        <dt>Last pull</dt>
+        <dd>{when(source.lastPullAt)}</dd>
+      </div>
+      <div className="kv-item">
+        <dt>Last push</dt>
+        <dd>{when(source.lastPushAt)}</dd>
+      </div>
       {source.publicKey && (
-        <>
+        <div className="kv-item full">
           <dt>Deploy key</dt>
           <dd><code>{source.publicKey}</code></dd>
-        </>
+        </div>
       )}
-      <dt>Head commit</dt>
-      <dd><code>{source.head ? source.head.slice(0, 12) : "none"}</code></dd>
-      <dt>Last pull</dt>
-      <dd>{when(source.lastPullAt)}</dd>
-      <dt>Last push</dt>
-      <dd>{when(source.lastPushAt)}</dd>
       {source.lastError && (
-        <>
+        <div className="kv-item full">
           <dt>Last error</dt>
           <dd className="error">{source.lastError}</dd>
-        </>
+        </div>
       )}
     </dl>
   );
@@ -60,23 +77,27 @@ function Webhook({ ws }: { ws: string }) {
   const url = `${window.location.origin}${hook.data.path}`;
   const { secret } = hook.data;
   return (
-    <section aria-label="Webhook">
+    <section className="sub-card" aria-label="Webhook">
       <h3>Webhook</h3>
-      <p className="small">
+      <p className="muted small">
         Add a push webhook in the git host with this URL and secret (GitHub and Gitea: the secret; GitLab: the secret token): a push is then pulled at once.
       </p>
-      <dl>
-        <dt>URL</dt>
-        <dd>
-          <code>{url}</code>{" "}
-          <button type="button" className="btn" onClick={() => void navigator.clipboard?.writeText(url)}>Copy URL</button>
-        </dd>
-        <dt>Secret</dt>
-        <dd>
-          <code>{shown ? secret : "•".repeat(16)}</code>{" "}
-          <button type="button" className="btn" onClick={() => setShown(!shown)}>{shown ? "Hide secret" : "Show secret"}</button>
-          <button type="button" className="btn" onClick={() => void navigator.clipboard?.writeText(secret)}>Copy secret</button>
-        </dd>
+      <dl className="kv-grid">
+        <div className="kv-item full">
+          <dt>URL</dt>
+          <dd className="code-row">
+            <code>{url}</code>
+            <button type="button" className="btn small" onClick={() => void navigator.clipboard?.writeText(url)}>Copy URL</button>
+          </dd>
+        </div>
+        <div className="kv-item full">
+          <dt>Secret</dt>
+          <dd className="code-row">
+            <code>{shown ? secret : "•".repeat(16)}</code>
+            <button type="button" className="btn small" onClick={() => setShown(!shown)}>{shown ? "Hide secret" : "Show secret"}</button>
+            <button type="button" className="btn small" onClick={() => void navigator.clipboard?.writeText(secret)}>Copy secret</button>
+          </dd>
+        </div>
       </dl>
     </section>
   );
@@ -86,21 +107,23 @@ function Webhook({ ws }: { ws: string }) {
 function SyncEvents({ events }: { events: api.SyncEvent[] }) {
   if (!events.length) return <p className="muted small">No sync events yet.</p>;
   return (
-    <table aria-label="Sync events">
-      <thead>
-        <tr><th>Time</th><th>Kind</th><th>Commit</th><th>Result</th></tr>
-      </thead>
-      <tbody>
-        {events.map((e, i) => (
-          <tr key={`${e.at}-${i}`}>
-            <td>{when(e.at)}</td>
-            <td>{KIND_LABEL[e.kind] ?? e.kind}</td>
-            <td><code>{e.commit ? e.commit.slice(0, 12) : "none"}</code></td>
-            <td className={e.result === "failed" ? "error" : undefined}>{RESULT_LABEL[e.result] ?? e.result}{e.error ? `: ${e.error}` : ""}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="table-wrap">
+      <table aria-label="Sync events">
+        <thead>
+          <tr><th>Time</th><th>Kind</th><th>Commit</th><th>Result</th></tr>
+        </thead>
+        <tbody>
+          {events.map((e, i) => (
+            <tr key={`${e.at}-${i}`}>
+              <td>{when(e.at)}</td>
+              <td>{KIND_LABEL[e.kind] ?? e.kind}</td>
+              <td><code>{e.commit ? e.commit.slice(0, 12) : "none"}</code></td>
+              <td className={e.result === "failed" ? "error" : undefined}><span className={`pill ${RESULT_PILL[e.result] ?? ""}`}>{RESULT_LABEL[e.result] ?? e.result}</span>{e.error ? `: ${e.error}` : ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -149,12 +172,16 @@ function AttachedSource({ ws, source, owner, editor, onChanged }: { ws: string; 
   return (
     <>
       <SourceDetails source={source} />
-      {editor && <button type="button" className="btn primary" disabled={busy} onClick={() => void pullNow()}>Pull now</button>}
-      {owner && <button type="button" className="btn danger" disabled={busy} onClick={() => void detach()}>Detach repository</button>}
-      {note && <p className="small" role="status">{note}</p>}
+      {(editor || owner) && (
+        <div className="inline">
+          {editor && <button type="button" className="btn primary" disabled={busy} onClick={() => void pullNow()}>Pull now</button>}
+          {owner && <button type="button" className="btn danger" disabled={busy} onClick={() => void detach()}>Detach repository</button>}
+        </div>
+      )}
+      {note && <p className="ok-banner small" role="status">{note}</p>}
       {error && <p className="error small" role="alert">{error}</p>}
       {owner && <Webhook ws={ws} />}
-      <section aria-label="Last sync events">
+      <section className="sub-card" aria-label="Last sync events">
         <h3>Last sync events</h3>
         {events.error && <p className="error small" role="alert">{events.error}</p>}
         {events.data && <SyncEvents events={events.data.events} />}
@@ -223,60 +250,66 @@ function AttachForm({ ws, deployKey, onChanged }: { ws: string; deployKey: strin
   });
 
   return (
-    <form className="form" aria-label="Attach a git repository" onSubmit={(e: FormEvent) => { e.preventDefault(); void attach(false); }}>
-      <label>
+    <form className="form-stack" aria-label="Attach a git repository" onSubmit={(e: FormEvent) => { e.preventDefault(); void attach(false); }}>
+      <label className="field-col">
         Repository URL
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://git.example.com/acme/docs.git" required />
       </label>
-      <label>
+      <label className="field-col">
         Branch
         <input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="the remote's default branch" />
       </label>
-      <label>
+      <label className="field-col">
         Folder
         <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="docs/ (optional: the whole repository)" />
       </label>
       <fieldset>
         <legend>Credential</legend>
-        {(["none", "token", "ssh"] as const).map((c) => (
-          <label key={c}>
-            <input type="radio" name="credential" value={c} checked={credential === c} onChange={() => setCredential(c)} />
-            {CREDENTIAL_LABEL[c]}
-          </label>
-        ))}
+        <div className="radio-cards">
+          {(["none", "token", "ssh"] as const).map((c) => (
+            <label key={c} className="radio-card">
+              <input type="radio" name="credential" value={c} checked={credential === c} onChange={() => setCredential(c)} />
+              <span>{CREDENTIAL_LABEL[c]}</span>
+            </label>
+          ))}
+        </div>
       </fieldset>
       {credential === "token" && (
-        <label>
+        <label className="field-col">
           Token
           <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="the token, or user:token" />
         </label>
       )}
       {credential === "ssh" && (
-        <div>
+        <div className="sub-card">
           {deployKey ? (
             <>
-              <p className="small">Add this public key to the repository as a deploy key; give it write access for saves to be pushed.</p>
+              <p className="muted small">Add this public key to the repository as a deploy key; give it write access for saves to be pushed.</p>
               <pre><code>{deployKey}</code></pre>
-              <button type="button" className="btn" onClick={() => void navigator.clipboard?.writeText(deployKey)}>Copy public key</button>
             </>
           ) : <p className="muted small">No deploy key yet.</p>}
-          <button type="button" className="btn" disabled={busy} onClick={() => void newKey()}>{deployKey ? "Generate a new key" : "Generate a deploy key"}</button>
+          <div className="inline">
+            {deployKey && <button type="button" className="btn small" onClick={() => void navigator.clipboard?.writeText(deployKey)}>Copy public key</button>}
+            <button type="button" className="btn small" disabled={busy} onClick={() => void newKey()}>{deployKey ? "Generate a new key" : "Generate a deploy key"}</button>
+          </div>
         </div>
       )}
-      <div>
+      <div className="inline">
         <button type="button" className="btn" disabled={busy || !url.trim()} onClick={() => void test()}>Test access</button>
         <button className="btn primary" disabled={busy || !url.trim()}>Attach repository</button>
       </div>
-      {note && <p className="small" role="status">{note}</p>}
+      {note && <p className="ok-banner small" role="status">{note}</p>}
       {error && <p className="error small" role="alert">{error}</p>}
       {held && (
-        <div role="alertdialog" aria-label="Guides already in this workspace">
-          <p>
+        <div className="banner warn" role="alertdialog" aria-label="Guides already in this workspace">
+          <p style={{ margin: 0 }}>
             This workspace already has {held.pages} page(s){held.files ? ` and ${held.files} other file(s)` : ""}. Attaching moves the pages
             to the trash{held.files ? " and removes the other files" : ""}; the repository's pages take their place.
           </p>
-          <button type="button" className="btn danger" disabled={busy} onClick={() => void attach(true)}>Move them to the trash and attach</button>
-          <button type="button" className="btn" onClick={() => setHeld(undefined)}>Cancel</button>
+          <div className="inline">
+            <button type="button" className="btn small danger" disabled={busy} onClick={() => void attach(true)}>Move them to the trash and attach</button>
+            <button type="button" className="btn small" onClick={() => setHeld(undefined)}>Cancel</button>
+          </div>
         </div>
       )}
     </form>
@@ -322,25 +355,25 @@ function AttachListForm({ ws, onChanged }: { ws: string; onChanged(): void }) {
   }
 
   return (
-    <form className="form" aria-label="Attach a list of repositories" onSubmit={(e) => void attach(e)}>
+    <form className="form-stack" aria-label="Attach a list of repositories" onSubmit={(e) => void attach(e)}>
       <h3>Attach a list of repositories</h3>
-      <label>
+      <label className="field-col">
         Addresses, one per line (100 at most)
         <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder="https://git.example.com/acme/billing.git" required />
       </label>
-      <label>
+      <label className="field-col">
         Parent folder
         <input value={parent} onChange={(e) => setParent(e.target.value)} placeholder="services (each is shown at services/its name)" />
       </label>
-      <label>
+      <label className="field-col">
         Shared token
         <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="empty for public repositories" />
       </label>
-      <label>
+      <label className="field-col">
         Branch of each
         <input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="each one's default branch" />
       </label>
-      <label>
+      <label className="field-col">
         Docs folder in each
         <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="docs/ (optional: the whole repository)" />
       </label>
@@ -370,26 +403,28 @@ function Repositories({ ws, sources, owner, onChanged }: { ws: string; sources: 
   return (
     <>
       {error && <p className="error small" role="alert">{error}</p>}
-      <table aria-label="Repositories">
-        <thead>
-          <tr><th>Folder</th><th>Repository</th><th>Last pull</th><th>Last error</th></tr>
-        </thead>
-        <tbody>
-          {sources.map((s) => (
-            <tr key={s.id}>
-              <td>{s.mount || "the root"}</td>
-              <td><code>{s.url}</code></td>
-              <td>{when(s.lastPullAt)}</td>
-              {s.lastError ? (
-                <td className="error">
-                  <span className="pill">Failing</span> {s.lastError}
-                  {owner && !s.attachedAt && <> <button type="button" className="btn" aria-label={`Remove ${s.mount}`} onClick={() => void remove(s.id)}>Remove</button></>}
-                </td>
-              ) : <td>none</td>}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="table-wrap">
+        <table aria-label="Repositories">
+          <thead>
+            <tr><th>Folder</th><th>Repository</th><th>Last pull</th><th>Last error</th></tr>
+          </thead>
+          <tbody>
+            {sources.map((s) => (
+              <tr key={s.id}>
+                <td>{s.mount || "the root"}</td>
+                <td><code>{s.url}</code></td>
+                <td>{when(s.lastPullAt)}</td>
+                {s.lastError ? (
+                  <td className="error">
+                    <span className="pill bad-pill">Failing</span> {s.lastError}
+                    {owner && !s.attachedAt && <> <button type="button" className="btn" aria-label={`Remove ${s.mount}`} onClick={() => void remove(s.id)}>Remove</button></>}
+                  </td>
+                ) : <td>none</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }
@@ -415,32 +450,60 @@ export function SourcesScreen() {
         </div>
       </div>
       {shown && <p className="error" role="alert">{shown}</p>}
-      <section aria-label="Git repository">
-        <h2>Git repository</h2>
-        {sources.error && <p className="error small" role="alert">{sources.error}</p>}
-        {sources.data && listed.length === 0 && <p className="muted">No git repository is attached to this workspace.</p>}
-        {listed.length > 0 && <Repositories ws={ws} sources={listed} owner={isOwner} onChanged={sources.reload} />}
-        {listed.some((s) => s.mount) && (git.data?.source || isOwner) && <h3>At the root</h3>}
-        {git.error && <p className="error small" role="alert">{git.error}</p>}
-        {git.data?.source && <AttachedSource ws={ws} source={git.data.source} owner={isOwner} editor={canEdit} onChanged={reloadGit} />}
-        {workspace.data && !isOwner && <p className="muted small">Read-only: only owners of this workspace manage its git repository.</p>}
-        {isOwner && git.data && !git.data.source && <AttachForm ws={ws} deployKey={git.data.deployKey} onChanged={reloadGit} />}
-        {isOwner && <AttachListForm ws={ws} onChanged={sources.reload} />}
-      </section>
-      <section aria-label="API sources">
-        <h2>API sources</h2>
-        {collections.data?.length === 0 && <p className="muted">No API sources yet.</p>}
-        <ul>
-          {collections.data?.map((c) => (
-            <li key={c.name}>
-              {canEdit
-                ? <Link to={`/w/${api.enc(ws)}/c/${api.enc(c.name)}/openapi`} title="Import or re-sync its OpenAPI document">{c.name}</Link>
-                : c.name}
-            </li>
-          ))}
-        </ul>
-        {canEdit && <ApiSourceForm ws={ws} onCreated={collections.reload} />}
-      </section>
+      <div className="section-stack">
+        <section className="section-card" aria-label="Git repository">
+          <div className="section-card-head">
+            <div>
+              <h2>Git repository</h2>
+              <p>Keep guides in sync with a Git repository via pull, push and webhooks.</p>
+            </div>
+            {listed.some((s) => s.attachedAt) && <span className="pill ok-pill">Connected</span>}
+          </div>
+          <div className="section-card-body">
+            {sources.error && <p className="error small" role="alert">{sources.error}</p>}
+            {sources.data && listed.length === 0 && <p className="muted">No git repository is attached to this workspace.</p>}
+            {listed.length > 0 && <Repositories ws={ws} sources={listed} owner={isOwner} onChanged={sources.reload} />}
+            {listed.some((s) => s.mount) && (git.data?.source || isOwner) && <h3>At the root</h3>}
+            {git.error && <p className="error small" role="alert">{git.error}</p>}
+            {git.data?.source && <AttachedSource ws={ws} source={git.data.source} owner={isOwner} editor={canEdit} onChanged={reloadGit} />}
+            {workspace.data && !isOwner && <p className="muted small">Read-only: only owners of this workspace manage its git repository.</p>}
+            {isOwner && git.data && !git.data.source && <AttachForm ws={ws} deployKey={git.data.deployKey} onChanged={reloadGit} />}
+            {isOwner && <AttachListForm ws={ws} onChanged={sources.reload} />}
+          </div>
+        </section>
+        <section className="section-card" aria-label="API sources">
+          <div className="section-card-head">
+            <div>
+              <h2>API sources</h2>
+              <p>Collections whose OpenAPI documents build the API Reference.</p>
+            </div>
+            {!!collections.data?.length && <span className="pill">{collections.data.length}</span>}
+          </div>
+          <div className="section-card-body">
+            {collections.data?.length === 0 && (
+              <div className="empty-state">
+                <p className="muted">No API sources yet.</p>
+              </div>
+            )}
+            {!!collections.data?.length && (
+              <ul className="api-source-list">
+                {collections.data.map((c) => (
+                  <li key={c.name} className="api-source-row">
+                    <span className="api-source-name">
+                      <CodeIcon />
+                      {canEdit
+                        ? <Link to={`/w/${api.enc(ws)}/c/${api.enc(c.name)}/openapi`} title="Import or re-sync its OpenAPI document">{c.name}</Link>
+                        : c.name}
+                    </span>
+                    {canEdit && <span className="muted small">Import OpenAPI</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {canEdit && <ApiSourceForm ws={ws} onCreated={collections.reload} />}
+          </div>
+        </section>
+      </div>
     </Screen>
   );
 }

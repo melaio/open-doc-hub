@@ -193,14 +193,23 @@ export interface InsightReport {
 // API-INSIGHT-REPORT — the last days' views and the searches that found nothing
 export const insightReport = (ws: string, days = 30): Promise<InsightReport> => json(send("GET", `${wsUrl(ws)}/insights?days=${days}`));
 
-/** US-H10.2: a workspace's logo (https URL or image data URL), site name and colour; null: the hub's default. */
-export interface Brand { color: string | null; logo: string | null; title: string | null; updatedAt: string | null }
+/** US-H10.3: the hub's own logo (https URL or image data URL) and favicon (image data URL); null: Open Doc Hub's. */
+export interface HubBrand { logo: string | null; favicon: string | null; updatedAt: string | null }
+
+// API-HUBBRAND-GET — the hub's logo and favicon, for anyone
+export const getHubBrand = (): Promise<HubBrand> => json(send("GET", "/api/hub/brand"));
+
+// API-HUBBRAND-SET — both at once (org admins)
+export const setHubBrand = (brand: Omit<HubBrand, "updatedAt">): Promise<HubBrand> => json(send("PUT", "/api/hub/brand", { json: brand }));
+
+/** US-H10.2: a workspace's logo (https URL or image data URL), favicon (image data URL), site name and colour; null: the hub's default. */
+export interface Brand { color: string | null; logo: string | null; favicon: string | null; title: string | null; updatedAt: string | null }
 
 // API-BRAND-GET — the workspace's brand
 export const getBrand = (ws: string): Promise<Brand> => json(send("GET", `${wsUrl(ws)}/brand`));
 
 // API-BRAND-SET — the whole brand at once (owners)
-export const setBrand = (ws: string, brand: { color: string | null; logo: string | null; title: string | null }): Promise<Brand> =>
+export const setBrand = (ws: string, brand: Omit<Brand, "updatedAt">): Promise<Brand> =>
   json(send("PUT", `${wsUrl(ws)}/brand`, { json: brand }));
 
 // API-COLLECTION-LIST

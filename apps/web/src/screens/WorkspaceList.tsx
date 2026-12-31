@@ -4,7 +4,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate } from "react-router-dom";
 import * as api from "../api";
-import { PlusIcon } from "../Icon";
+import { GridIcon, PlusIcon } from "../Icon";
 import { Layout } from "../Layout";
 import { Screen } from "../Screen";
 import { useSession } from "../session";
@@ -48,8 +48,13 @@ export function WorkspaceList() {
           </form>
         </div>
         {shown && <p className="error" role="alert">{shown}</p>}
-        {workspaces.data?.length === 0 && <p className="muted">You don't belong to any workspace yet: ask an owner to add you, or create one.</p>}
-        <ul className="cards" aria-label="Workspaces">
+        {workspaces.data?.length === 0 && (
+          <div className="empty-state">
+            <GridIcon className="icon empty-icon" />
+            <p className="muted">You don't belong to any workspace yet: ask an owner to add you, or create one.</p>
+          </div>
+        )}
+        {!!workspaces.data?.length && <ul className="cards" aria-label="Workspaces">
           {workspaces.data?.map((w) => (
             <li key={w.name} className="card ws-card">
               <div className="ws-top">
@@ -67,7 +72,7 @@ export function WorkspaceList() {
               </div>
             </li>
           ))}
-        </ul>
+        </ul>}
       </Layout>
     </Screen>
   );

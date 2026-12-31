@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import * as api from "../api";
+import { CommentIcon } from "../Icon";
 import { Layout } from "../Layout";
 import { apiUrl, endpointUrl } from "../portal/apiref/api";
 import { guideUrl } from "../portal/SideTree";
@@ -53,59 +54,88 @@ export function FeedbackScreen() {
             <p className="muted">What readers say about the docs: each page's rating, and what they found missing or wrong.</p>
           </div>
         </div>
-        {workspace.data && !canRead && <p className="muted">Only editors and owners read page feedback.</p>}
+        {workspace.data && !canRead && (
+          <div className="empty-state">
+            <CommentIcon className="icon empty-icon" />
+            <p className="muted">Only editors and owners read page feedback.</p>
+          </div>
+        )}
         {shown && <p className="error" role="alert">{shown}</p>}
         {data && (
-          <>
-            <h2 className="section-title">Pages</h2>
-            {data.pages.length === 0 ? (
-              <p className="muted">No page has been rated yet: members rate a page at its end.</p>
-            ) : (
-              <table aria-label="Rated pages">
-                <thead>
-                  <tr><th>Page</th><th>Helpful</th><th>Not helpful</th><th>Comments</th><th>Last</th></tr>
-                </thead>
-                <tbody>
-                  {data.pages.map((p) => (
-                    <tr key={`${p.target.kind}:${p.target.path}`}>
-                      <td><Link to={feedbackUrl(ws, p.target)}>{p.target.path}</Link> <span className="pill">{p.target.kind}</span></td>
-                      <td>{p.up}</td>
-                      <td>{p.down}</td>
-                      <td>{p.comments}</td>
-                      <td className="muted" title={new Date(p.last).toLocaleString()}>{ago(p.last)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            <div className="fb-head">
-              <h2 className="section-title">Comments</h2>
-              <div className="tabs" role="tablist" aria-label="Show comments">
-                {FILTERS.map((f) => (
-                  <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}</button>
-                ))}
+          <div className="section-stack">
+            <section className="section-card">
+              <div className="section-card-head">
+                <div>
+                  <h2>Pages</h2>
+                  <p>Pages ranked by reader ratings, with the most unhelpful first.</p>
+                </div>
+                {data.pages.length > 0 && <span className="pill">{data.pages.length}</span>}
               </div>
-            </div>
-            {data.entries.length === 0 ? (
-              <p className="muted">No comments here.</p>
-            ) : (
-              <ul className="fb-list" aria-label="Comments">
-                {data.entries.map((e) => (
-                  <li key={e.id} className={`card fb-entry${e.status === "done" ? " done" : ""}`}>
-                    <div className="fb-meta">
-                      <span role="img" aria-label={e.helpful ? "Helpful" : "Not helpful"}>{e.helpful ? "👍" : "👎"}</span>
-                      <Link to={feedbackUrl(ws, e.target)}>{e.target.path}</Link>
-                      <span className="muted small" title={new Date(e.at).toLocaleString()}>{e.user ? e.user.name || e.user.email : "A removed user"} · {ago(e.at)}</span>
-                    </div>
-                    <p className="fb-text">{e.comment}</p>
-                    <button type="button" className="btn small" disabled={busy === e.id} onClick={() => void mark(e.id, e.status === "open" ? "done" : "open")}>
-                      {e.status === "open" ? "Mark done" : "Reopen"}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
+              <div className="section-card-body">
+                {data.pages.length === 0 ? (
+                  <div className="empty-state">
+                    <p className="muted">No page has been rated yet: members rate a page at its end.</p>
+                  </div>
+                ) : (
+                  <div className="table-wrap">
+                    <table aria-label="Rated pages">
+                      <thead>
+                        <tr><th>Page</th><th>Helpful</th><th>Not helpful</th><th>Comments</th><th>Last</th></tr>
+                      </thead>
+                      <tbody>
+                        {data.pages.map((p) => (
+                          <tr key={`${p.target.kind}:${p.target.path}`}>
+                            <td><Link to={feedbackUrl(ws, p.target)}>{p.target.path}</Link> <span className="pill">{p.target.kind}</span></td>
+                            <td><span className="pill ok-pill">{p.up}</span></td>
+                            <td><span className={`pill${p.down > 0 ? " bad-pill" : ""}`}>{p.down}</span></td>
+                            <td>{p.comments}</td>
+                            <td className="muted" title={new Date(p.last).toLocaleString()}>{ago(p.last)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </section>
+            <section className="section-card">
+              <div className="section-card-head">
+                <div>
+                  <h2>Comments</h2>
+                  <p>Reader notes to review and mark done.</p>
+                </div>
+                <div className="tabs" role="tablist" aria-label="Show comments">
+                  {FILTERS.map((f) => (
+                    <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="section-card-body">
+                {data.entries.length === 0 ? (
+                  <div className="empty-state">
+                    <p className="muted">No comments here.</p>
+                  </div>
+                ) : (
+                  <ul className="fb-list" aria-label="Comments">
+                    {data.entries.map((e) => (
+                      <li key={e.id} className={`card fb-entry${e.status === "done" ? " done" : ""}`}>
+                        <div className="fb-meta">
+                          <span role="img" aria-label={e.helpful ? "Helpful" : "Not helpful"}>{e.helpful ? "👍" : "👎"}</span>
+                          <Link to={feedbackUrl(ws, e.target)}><b>{e.target.path}</b></Link>
+                          <span className="muted small" title={new Date(e.at).toLocaleString()}>{e.user ? e.user.name || e.user.email : "A removed user"} · {ago(e.at)}</span>
+                          <span className="grow" />
+                          <button type="button" className="btn small" disabled={busy === e.id} onClick={() => void mark(e.id, e.status === "open" ? "done" : "open")}>
+                            {e.status === "open" ? "Mark done" : "Reopen"}
+                          </button>
+                        </div>
+                        <p className="fb-text">{e.comment}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+          </div>
         )}
       </Layout>
     </Screen>

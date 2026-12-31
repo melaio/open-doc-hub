@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, like, ne, sql } from "drizzle-orm";
 import type { Database, Statement } from "../db";
 import { idsOf } from "../storage/audience";
+import { groupLeaves } from "../storage/editors";
 import { HubError } from "../storage/errors";
 import { Locks } from "../storage/files";
 
@@ -85,6 +86,7 @@ export class GroupService {
   /**
    * AC3 (API-GROUP-DELETE): the group, its memberships and its place in every audience (US-H5.2), in one transaction.
    * An audience that named only this group becomes members — never public, never inherited from a public parent.
+   * UC-004/E3: and its place in every folder's editors; a folder that named only this group is then its owners' to edit.
    */
   async remove(id: string): Promise<void> {
     await this.locks.run("groups", async () => {
@@ -101,6 +103,7 @@ export class GroupService {
       });
       await this.database.batch([
         ...audiences,
+        ...(await groupLeaves(this.database, id)),
         { sql: "DELETE FROM user_group_members WHERE group_id = ?", params: [id] },
         { sql: "DELETE FROM user_groups WHERE id = ?", params: [id] },
       ]);

@@ -34,6 +34,12 @@ export function openMenu(x: number, y: number, items: MenuEntry[], onPick?: () =
   });
 }
 
+/** A menu under `anchor`. */
+export function openMenuBy(anchor: HTMLElement, items: MenuEntry[]) {
+  const r = anchor.getBoundingClientRect();
+  openMenu(r.left, r.bottom + 6, items);
+}
+
 /** A menu's element, not yet in the page. A row with `sub` opens another one beside it (closeMenu removes them all). */
 function renderMenu(items: MenuEntry[], onPick?: () => void, className?: string): HTMLElement {
   const m = document.createElement("div");

@@ -106,6 +106,7 @@ describe("US-H10.1/AC3 the dark colours", () => {
   // Colours meant to be the same in both themes: tints and marks that show on either, white on red, the overlay's shade.
   const SAME = new Set([
     ".notify-count color", ".login-glow background", ".search-overlay background",
+    ".img-view background", ".img-view-close background", ".img-view-close color", ".img-view-close:hover background",
     ".ep-url .mb background", ".ep-url .mb.post background", ".ep-url .mb.put background", ".ep-url .mb.patch background", ".ep-url .mb.delete background",
     ".ep-param background", ".ep-param border", ".api-list li:hover border",
     ".cm-draft blockquote border", ".cm-quote border", ".cm-mark background", ".cm-mark border", ".cm-mark.on background",

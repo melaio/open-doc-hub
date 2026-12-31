@@ -368,6 +368,41 @@ describe("H14.6 API-GUIDE-MOVE moves a page to a folder of another repository", 
   });
 });
 
+describe("UC-004 the editors of a folder where a repository is attached", () => {
+  it("an owner limits them; an editor outside the group neither saves there nor moves a page in or out, and nothing is committed", async () => {
+    await workspace("limited");
+    const group = await admin({ method: "POST", url: "/api/groups", payload: { name: "Billing team" } });
+    expect(group.statusCode, group.body).toBe(201);
+    const limit = (folder: string, groups: string[] | null) =>
+      admin({ method: "PUT", url: `/api/workspaces/limited/guide-editors?folder=${encodeURIComponent(folder)}`, payload: { groups } });
+    // The folder of the repository, and the one that holds it.
+    for (const [folder, groups] of [["services", [group.json().id]], ["services", null], [BILLING, [group.json().id]]] as const) {
+      const res = await limit(folder, groups && [...groups]);
+      expect(res.statusCode, `${folder} ${res.body}`).toBe(200);
+    }
+
+    const heads = async () => [await remote.head(teamOf("limited")), await remote.head(billingOf("limited"))];
+    const before = { heads: await heads(), files: await filesUnder(join(hub.dataDir, "limited")) };
+    const move = (from: string, to: string) => ({ method: "POST" as const, url: "/api/workspaces/limited/guides/move", payload: { from, to, kind: "page" } });
+    const setup = await read("limited", `${BILLING}/setup`);
+    const refused = [
+      await save("limited", `${BILLING}/setup`, "# Setup\n\nNot allowed.\n", setup.etag),
+      await ed(move("services/overview", `${BILLING}/overview`)),
+      await ed(move(`${BILLING}/setup`, "setup")),
+    ];
+    for (const res of refused) {
+      expect(res.statusCode, res.body).toBe(403);
+      expect(res.json().error).toBe(`only Billing team and owners edit ${BILLING}`);
+    }
+    expect({ heads: await heads(), files: await filesUnder(join(hub.dataDir, "limited")) }).toEqual(before);
+
+    // In the group, the same move goes through.
+    expect((await admin({ method: "PUT", url: `/api/groups/${group.json().id}/members/${ANN.email}` })).statusCode).toBe(200);
+    const moved = await ed(move("services/overview", `${BILLING}/overview`));
+    expect(moved.statusCode, moved.body).toBe(200);
+  });
+});
+
 describe("H14.4 a repository that can't be reached", () => {
   it("UC-003/AC6 keeps the change and tells the editor it isn't pushed yet; the root's goes on, and the next save pushes both", async () => {
     await workspace("offline");

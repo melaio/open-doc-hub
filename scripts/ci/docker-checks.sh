@@ -63,13 +63,22 @@ image() {
   maps=$(docker run --rm --entrypoint find "$img" /app -name '*.map')
   [ -z "$maps" ] || fail "source maps in the image: $maps"
   # Our devDependencies, type packages aside (some production packages depend on @types/* themselves).
+  # One that a package in the image depends on is a production package too (ajv: a devDependency of odf, and fastify's).
   dev=$(node -e '
     const fs = require("fs");
     const files = ["package.json", ...["apps", "packages"].flatMap((d) => fs.readdirSync(d).map((x) => `${d}/${x}/package.json`))];
     const names = new Set(files.filter((f) => fs.existsSync(f)).flatMap((f) => Object.keys(JSON.parse(fs.readFileSync(f, "utf8")).devDependencies ?? {})));
     console.log([...names].filter((n) => !n.startsWith("@types/")).sort().join(" "));')
   # shellcheck disable=SC2086
-  found=$(docker run --rm --entrypoint sh "$img" -c 'for d; do [ ! -e "/app/node_modules/$d" ] || echo "$d"; done' sh $dev)
+  found=$(docker run --rm --entrypoint node "$img" -e '
+    const fs = require("fs");
+    const root = "/app/node_modules/";
+    const needed = new Set();
+    for (const f of fs.readdirSync(root, { recursive: true })) {
+      if (!/(^|\/)node_modules\/(@[^/]+\/)?[^/]+\/package\.json$/.test(`node_modules/${f}`)) continue;
+      for (const d of Object.keys(JSON.parse(fs.readFileSync(root + f, "utf8")).dependencies ?? {})) needed.add(d);
+    }
+    console.log(process.argv.slice(1).filter((d) => fs.existsSync(root + d) && !needed.has(d)).join(" "));' $dev)
   [ -z "$found" ] || fail "dev dependencies in the image: $found"
   docker run --rm --entrypoint sh "$img" -c 'touch /app/x 2>/dev/null || touch /app/node_modules/x 2>/dev/null || touch /app/apps/server/dist/x 2>/dev/null' &&
     fail "uid 10001 can write in /app"

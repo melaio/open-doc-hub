@@ -117,7 +117,7 @@ function guideKeys(type: "page" | "folder", path: string): string[] {
 
 const guideTarget = (key: string): Target => (key.endsWith("/") ? { type: "folder", path: key.slice(0, -1) } : { type: "page", path: key });
 
-function hasFolder(nodes: GuideNode[], path: string): boolean {
+export function hasFolder(nodes: GuideNode[], path: string): boolean {
   return nodes.some((n) => n.kind === "group" && (n.path === path || (path.startsWith(`${n.path}/`) && hasFolder(n.children, path))));
 }
 

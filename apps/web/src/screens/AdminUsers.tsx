@@ -58,52 +58,64 @@ export function AdminUsers() {
           <p className="error" role="alert">Only an org admin manages users.</p>
         ) : (
           <>
-            <form className="inline add-user" onSubmit={create}>
-              <input type="email" aria-label="New user email" placeholder="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
-              <input aria-label="New user name" placeholder="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              <input type="password" aria-label="New user password" placeholder="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
-              <label className="inline">
-                <input type="checkbox" checked={form.admin} onChange={(e) => setForm({ ...form, admin: e.target.checked })} /> Org admin
-              </label>
-              <button className="btn primary">+ Add user</button>
+            <form className="toolbar add-user" onSubmit={create}>
+              <div className="inline" style={{ flex: 1 }}>
+                <input type="email" aria-label="New user email" placeholder="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
+                <input aria-label="New user name" placeholder="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                <input type="password" aria-label="New user password" placeholder="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+                <label className="inline">
+                  <input type="checkbox" checked={form.admin} onChange={(e) => setForm({ ...form, admin: e.target.checked })} /> Org admin
+                </label>
+                <button className="btn primary">+ Add user</button>
+              </div>
             </form>
             {(error ?? users.error) && <p className="error" role="alert">{error ?? users.error}</p>}
-            {done && <p className="ok" role="status">{done}</p>}
-            <table aria-label="Users">
-              <thead>
-                <tr><th>Name</th><th>Email</th><th>Org admin</th><th>Status</th><th /></tr>
-              </thead>
-              <tbody>
-                {users.data?.map((u) => (
-                  <tr key={u.id}>
-                    <td><Link to={`/admin/users/${api.enc(u.id)}`}>{u.name || u.email}</Link>{u.id === user?.id && <span className="muted"> · you</span>}</td>
-                    <td>{u.email}</td>
-                    <td>
-                      <input
-                        type="checkbox"
-                        aria-label={`Org admin: ${u.email}`}
-                        checked={u.admin}
-                        onChange={(e) => {
-                          const on = e.target.checked;
-                          void act(() => api.updateUser(u.id, { admin: on }), `${u.email} ${on ? "is" : "is no longer"} an org admin`);
-                        }}
-                      />
-                    </td>
-                    <td><span className={`pill ${u.disabled ? "bad-pill" : "ok-pill"}`}>{u.disabled ? "disabled" : "active"}</span></td>
-                    <td className="actions">
-                      <button type="button" className="btn small" onClick={() => resetPassword(u)}>Reset password</button>
-                      <button
-                        type="button"
-                        className={`btn small${u.disabled ? "" : " danger"}`}
-                        onClick={() => void act(() => api.updateUser(u.id, { disabled: !u.disabled }), `${u.email} ${u.disabled ? "enabled" : "disabled"}`)}
-                      >
-                        {u.disabled ? "Enable" : "Disable"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {done && <p className="ok-banner" role="status">{done}</p>}
+            <div className="table-wrap">
+              <table aria-label="Users">
+                <thead>
+                  <tr><th>Name</th><th>Email</th><th>Org admin</th><th>Status</th><th /></tr>
+                </thead>
+                <tbody>
+                  {users.data?.map((u) => (
+                    <tr key={u.id}>
+                      <td>
+                        <div className="member-cell">
+                          <span className="avatar" aria-hidden="true">{(u.name || u.email).slice(0, 1).toUpperCase()}</span>
+                          <span>
+                            <Link to={`/admin/users/${api.enc(u.id)}`}><b>{u.name || u.email}</b></Link>
+                            {u.id === user?.id && <span className="muted"> · you</span>}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="muted">{u.email}</td>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Org admin: ${u.email}`}
+                          checked={u.admin}
+                          onChange={(e) => {
+                            const on = e.target.checked;
+                            void act(() => api.updateUser(u.id, { admin: on }), `${u.email} ${on ? "is" : "is no longer"} an org admin`);
+                          }}
+                        />
+                      </td>
+                      <td><span className={`pill ${u.disabled ? "bad-pill" : "ok-pill"}`}>{u.disabled ? "disabled" : "active"}</span></td>
+                      <td className="actions">
+                        <button type="button" className="btn small" onClick={() => resetPassword(u)}>Reset password</button>
+                        <button
+                          type="button"
+                          className={`btn small${u.disabled ? "" : " danger"}`}
+                          onClick={() => void act(() => api.updateUser(u.id, { disabled: !u.disabled }), `${u.email} ${u.disabled ? "enabled" : "disabled"}`)}
+                        >
+                          {u.disabled ? "Enable" : "Disable"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </>
         )}
       </Layout>

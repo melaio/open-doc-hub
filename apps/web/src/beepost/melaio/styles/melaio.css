@@ -8100,7 +8100,7 @@
 .melaio-bee .bq-kv { display: flex; flex-direction: column; gap: 4px; }
 .melaio-bee .bq-kv-row { display: grid; grid-template-columns: 18px minmax(0, 2fr) minmax(0, 3fr) 26px; gap: 6px; align-items: center; }
 .melaio-bee .bq-kv-row .input { height: calc(28 * var(--u)); font-size: var(--fs-mono); min-width: 0; }
-.melaio-bee .bq-kv-row.off .input, .melaio-bee .bq-kv-row.off .bq-code { opacity: .5; text-decoration: line-through; }
+.melaio-bee .bq-kv-row.off .input, .melaio-bee .bq-kv-row.off .bq-code { opacity: .5; }
 .melaio-bee .bq-varfield { min-width: 0; }
 .melaio-bee .bq-kv-row .bq-code.single { height: calc(28 * var(--u)); }
 .melaio-bee .bq-kv-row .bq-code.single .cm-scroller { line-height: calc(28 * var(--u) - 2px); }

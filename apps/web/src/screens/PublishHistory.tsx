@@ -45,36 +45,48 @@ export function PublishHistory({ ws }: { ws: string }) {
   const entries = history.data?.entries;
   return (
     <Screen id="SCR-PUBLISH-HISTORY">
-      <section aria-label="Publish history">
-        <h2>Publish history</h2>
-        <p className="muted">Who changed an audience, a page slug or the site slug, and when.</p>
-        {history.error && <p className="error small" role="alert">{history.error}</p>}
-        {entries?.length === 0 && <p className="muted">{page === 1 ? "No changes yet." : "No older changes."}</p>}
-        {!!entries?.length && (
-          <table aria-label="Publish history">
-            <thead>
-              <tr><th>When</th><th>Who</th><th>Change</th><th>Target</th><th>From</th><th>To</th></tr>
-            </thead>
-            <tbody>
-              {entries.map((e, i) => (
-                <tr key={`${e.at}-${i}`}>
-                  <td>{new Date(e.at).toLocaleString()}</td>
-                  <td title={e.user?.email}>{whoOf(e.user)}</td>
-                  <td>{CHANGE_LABEL[e.kind] ?? e.kind}</td>
-                  <td>{targetOf(e.target)}</td>
-                  <td>{valueOf(e.kind, e.old)}</td>
-                  <td>{valueOf(e.kind, e.new)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {history.data && (page > 1 || history.data.next) && (
-          <div className="inline">
-            <button type="button" className="btn" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Newer</button>
-            <button type="button" className="btn" disabled={!history.data.next} onClick={() => setPage((p) => p + 1)}>Older</button>
+      <section className="section-card" aria-label="Publish history">
+        <div className="section-card-head">
+          <div>
+            <h2>Publish history</h2>
+            <p>Who changed an audience, a page slug or the site slug, and when.</p>
           </div>
-        )}
+        </div>
+        <div className="section-card-body">
+          {history.error && <p className="error small" role="alert">{history.error}</p>}
+          {entries?.length === 0 && (
+            <div className="empty-state">
+              <p className="muted">{page === 1 ? "No changes yet." : "No older changes."}</p>
+            </div>
+          )}
+          {!!entries?.length && (
+            <div className="table-wrap">
+              <table aria-label="Publish history">
+                <thead>
+                  <tr><th>When</th><th>Who</th><th>Change</th><th>Target</th><th>From</th><th>To</th></tr>
+                </thead>
+                <tbody>
+                  {entries.map((e, i) => (
+                    <tr key={`${e.at}-${i}`}>
+                      <td className="muted">{new Date(e.at).toLocaleString()}</td>
+                      <td title={e.user?.email}>{whoOf(e.user)}</td>
+                      <td><span className="pill">{CHANGE_LABEL[e.kind] ?? e.kind}</span></td>
+                      <td>{targetOf(e.target)}</td>
+                      <td>{valueOf(e.kind, e.old)}</td>
+                      <td>{valueOf(e.kind, e.new)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {history.data && (page > 1 || history.data.next) && (
+            <div className="inline">
+              <button type="button" className="btn small" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Newer</button>
+              <button type="button" className="btn small" disabled={!history.data.next} onClick={() => setPage((p) => p + 1)}>Older</button>
+            </div>
+          )}
+        </div>
       </section>
     </Screen>
   );

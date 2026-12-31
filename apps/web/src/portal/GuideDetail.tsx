@@ -2,10 +2,13 @@
 // and its groups unfolded (AC2), the rendered page with an anchor on every heading (AC4) and its api: links (AC7), and
 // the On this page outline (AC3). An editor edits the page in place and saves it with its version; on a 409 the edit
 // stays and the screen offers to reload or overwrite. A viewer sees no Edit button (AC5).
+// UC-004: an editor outside a folder's groups gets no Edit and no Move… on its pages and on the folder.
 // US-H5.2/AC5: the ⋯ menus of the page and of each folder open SCR-AUDIENCE-DIALOG and, for an editor, Move….
 // US-H6.6: the page's comment button opens SCR-COMMENT-PANEL (which makes its own calls); the tree counts open threads.
 // US-H7.3/AC5: the page's relative links open the pages the hub resolves them to.
 // US-H7.4/AC2: its images and files next to it load through API-GUIDE-ASSET.
+// A site in several languages has a tab for each space and links to its other languages, as on SCR-PUBLIC-DOCS
+// (spaces.ts); the sidebar keeps the ⋯ menu of the language's folder and of the space's.
 // Calls: API-GUIDE-TREE, API-GUIDE-GET, API-GUIDE-SAVE, API-GUIDE-ENDPOINTS, API-WORKSPACE-LIST, API-GUIDE-MOVE,
 // API-GUIDE-LINKS, API-GUIDE-ASSET, API-COMMENT-COUNTS.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -30,18 +33,23 @@ import { PageFeedback } from "./PageFeedback";
 import { usePageView } from "./usePageView";
 import { Outline } from "./Outline";
 import { PortalShell } from "./PortalShell";
-import { firstPage, guideUrl, SideTree, trail } from "./SideTree";
+import { AudienceMark, CommentCount, firstPage, guideUrl, isClosed, SideTree, trail } from "./SideTree";
+import { pagesIn, spacesOf } from "./spaces";
 import { useGuideLinks } from "./useGuideLinks";
+import { InLink, ZoomImage } from "./ZoomImage";
 
 interface HastNode { type: string; tagName?: string; value?: string; properties?: { className?: unknown }; children?: HastNode[] }
 const hastText = (n: HastNode): string => n.value ?? (n.children ?? []).map(hastText).join("");
 
 /** In-app links (an api: link's API Reference page) stay in the single-page app; a fenced block is a code box, and a
- *  ```mermaid one a diagram. */
+ *  ```mermaid one a diagram. An image opens SCR-IMAGE-PREVIEW, unless it is a link's. */
 export const components: Components = {
-  a: ({ href = "", children, node: _node, ...rest }) =>
+  a: ({ href = "", children, node: _node, ...rest }) => {
+    const content = <InLink.Provider value={true}>{children}</InLink.Provider>;
     // US-H7.4: a file next to the page (/api/…) is no screen of the app.
-    href.startsWith("/") && !href.startsWith("/api/") ? <Link to={href} {...rest}>{children}</Link> : <a href={href} {...rest}>{children}</a>,
+    return href.startsWith("/") && !href.startsWith("/api/") ? <Link to={href} {...rest}>{content}</Link> : <a href={href} {...rest}>{content}</a>;
+  },
+  img: ({ node: _node, ...rest }) => <ZoomImage {...rest} />,
   pre: ({ node, children }) => {
     const code = (node as unknown as HastNode | undefined)?.children?.find((c) => c.type === "element" && c.tagName === "code");
     if (!code) return <pre>{children}</pre>;
@@ -73,6 +81,8 @@ export function GuideDetail() {
   /** US-H5.2/AC5: SCR-AUDIENCE-DIALOG, open on this target. */
   const [dialog, setDialog] = useState<{ target: AudienceTarget; title: string }>();
   const nodes = tree.data?.tree;
+  /** UC-004: the page shown can be edited. Known once the tree is; without a tree, the hub still refuses the save. */
+  const canEditPage = canEdit && (nodes !== undefined || tree.error !== undefined) && !isClosed(nodes ?? [], guide?.path ?? path);
   const counts = useCommentCounts(ws, { kind: "guide" });
 
   /** US-H5.2 (API-GUIDE-MOVE): asks for the new path, moves, then opens the page where it went. */
@@ -94,7 +104,7 @@ export function GuideDetail() {
   const member = role !== "reader";
   const folderMenu = (g: GuideGroup): MoreItem[] => [
     ...(member ? [{ label: "Who can read…", onSelect: () => setDialog({ target: { folder: g.path }, title: g.title }) }] : []),
-    ...(canEdit ? [{ label: "Move…", onSelect: () => void move(g.path, "folder") }] : []),
+    ...(canEdit && g.editable !== false ? [{ label: "Move…", onSelect: () => void move(g.path, "folder") }] : []),
   ];
 
   useEffect(() => {
@@ -195,21 +205,39 @@ export function GuideDetail() {
     if (first) return <Navigate to={guideUrl(ws, first)} replace />;
   }
 
-  const crumbs = guide ? trail(nodes ?? [], guide.path) : [];
+  const spaces = nodes && spacesOf(nodes, path, pagesIn(nodes));
+  const language = spaces?.language;
+  const sideNodes = spaces ? (spaces.space ? [spaces.space] : spaces.language.children) : nodes ?? [];
+  const crumbs = guide ? trail(language?.children ?? nodes ?? [], guide.path) : [];
   return (
     <Screen id="SCR-GUIDE-DETAIL">
       <PortalShell
         ws={ws}
         tab="guides"
         role={role}
-        side={<SideTree ws={ws} tree={nodes ?? []} current={path} marks={tree.data?.audiences} counts={counts} folderMenu={folderMenu} />}
+        spaces={spaces}
+        side={
+          <>
+            {language && (
+              <div className="tree">
+                <div className="api-title">
+                  {language.title}
+                  <AudienceMark audience={tree.data?.audiences?.[language.path]} />
+                  {language.page !== undefined && <CommentCount count={counts?.[language.page]} />}
+                  <MoreMenu label={`More actions for ${language.title}`} items={folderMenu(language)} />
+                </div>
+              </div>
+            )}
+            <SideTree ws={ws} tree={sideNodes} current={path} marks={tree.data?.audiences} counts={counts} folderMenu={folderMenu} />
+          </>
+        }
         outline={path ? (
           <Outline
             article={article}
             content={reading && guide ? `${guide.path}:${guide.version}:${known.size}:${canEdit}` : "not shown"}
             updatedAt={guide?.updatedAt}
             updatedBy={guide?.updatedBy}
-            onEdit={canEdit && draft === undefined ? edit : undefined}
+            onEdit={canEditPage && draft === undefined ? edit : undefined}
           />
         ) : undefined}
       >
@@ -229,7 +257,7 @@ export function GuideDetail() {
                 <h1>{guide.title}</h1>
                 {draft === undefined && (
                   <div className="inline">
-                    {canEdit && <button type="button" className="btn" disabled={loading} onClick={edit}><PencilIcon />Edit</button>}
+                    {canEditPage && <button type="button" className="btn" disabled={loading} onClick={edit}><PencilIcon />Edit</button>}
                     <PageComments ws={ws} target={{ kind: "guide", path: guide.path }} role={role} article={article} source={guide.body} />
                     {/* US-H2.4/AC1: the guide's file as Markdown */}
                     <CopyPage ws={ws} title={guide.title} markdown={guide.text} canRun={member} />
@@ -238,7 +266,7 @@ export function GuideDetail() {
                       label={`More actions for ${guide.title}`}
                       items={[
                         ...(member ? [{ label: "Who can read…", onSelect: () => setDialog({ target: { page: guide.path }, title: guide.title }) }] : []),
-                        ...(canEdit ? [{ label: "Move…", onSelect: () => void move(guide.path, "page") }] : []),
+                        ...(canEditPage ? [{ label: "Move…", onSelect: () => void move(guide.path, "page") }] : []),
                       ]}
                     />
                   </div>

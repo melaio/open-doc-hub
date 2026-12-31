@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import * as api from "../api";
+import { GitBranchIcon } from "../Icon";
 import { Layout } from "../Layout";
 import { Screen } from "../Screen";
 import { useSession } from "../session";
@@ -49,41 +50,65 @@ export function AccountForges() {
         </div>
         {shown && <p className="error" role="alert">{shown}</p>}
         {list.data?.forges.length === 0 && (list.data.missing.length ? (
-          <div className="card">
-            <p>No GitHub or GitLab is set up. Register an OAuth app on one of them, then set its variables on the hub:</p>
-            <ul>
-              {list.data.missing.map((m) => (
-                <li key={m.kind}>{LABEL[m.kind]}: {m.vars.map((name, i) => <span key={name}>{i > 0 && ", "}<code>{name}</code></span>)}</li>
-              ))}
-            </ul>
+          <div className="section-card">
+            <div className="section-card-head">
+              <div>
+                <h2>OAuth setup required</h2>
+                <p>No GitHub or GitLab is set up. Register an OAuth app on one of them, then set its variables on the hub:</p>
+              </div>
+            </div>
+            <div className="section-card-body">
+              <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 6 }}>
+                {list.data.missing.map((m) => (
+                  <li key={m.kind}><b>{LABEL[m.kind]}:</b> {m.vars.map((name, i) => <span key={name}>{i > 0 && ", "}<code>{name}</code></span>)}</li>
+                ))}
+              </ul>
+            </div>
           </div>
         ) : (
-          <p className="muted">{user?.admin ? "No GitHub or GitLab is set up on this hub." : "No GitHub or GitLab is set up on this hub: ask an org admin."}</p>
+          <div className="empty-state">
+            <GitBranchIcon className="icon empty-icon" />
+            <p className="muted">{user?.admin ? "No GitHub or GitLab is set up on this hub." : "No GitHub or GitLab is set up on this hub: ask an org admin."}</p>
+          </div>
         ))}
-        {list.data?.forges.map(({ kind, host, account }) => (
-          <section key={kind} className="card" aria-label={LABEL[kind]} style={{ marginBottom: 16 }}>
-            <h2>{LABEL[kind]}</h2>
-            <p className="muted">{host}</p>
-            {account && (
-              <p style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                {account.avatarUrl && <img src={account.avatarUrl} alt="" width={32} height={32} style={{ borderRadius: "50%" }} referrerPolicy="no-referrer" />}
-                <span><b>{account.name}</b> <span className="muted">@{account.login}</span></span>
-                {account.disconnected && <span className="pill">Disconnected</span>}
-              </p>
-            )}
-            {account?.disconnected && <p className="error">{account.disconnected}</p>}
-            {(!account || account.disconnected) && (
-              <p className="muted">
-                The hub asks for the <code>{SCOPE[kind]}</code> scope: read and write access to the repositories you can reach. It is
-                the smallest one that can commit and approve in a private repository. The hub writes only when you click Approve.
-              </p>
-            )}
-            <div className="actions">
-              {(!account || account.disconnected) && <a className="btn primary" href={api.connectForgeUrl(kind, next)}>Connect {LABEL[kind]}</a>}
-              {account && <button type="button" className="btn danger" onClick={() => void disconnect(kind)}>Disconnect {LABEL[kind]}</button>}
-            </div>
-          </section>
-        ))}
+        {!!list.data?.forges.length && (
+          <div className="section-stack">
+            {list.data.forges.map(({ kind, host, account }) => (
+              <section key={kind} className="section-card" aria-label={LABEL[kind]}>
+                <div className="section-card-head">
+                  <div>
+                    <h2>{LABEL[kind]}</h2>
+                    <p>{host}</p>
+                  </div>
+                  {account
+                    ? <span className={`pill ${account.disconnected ? "bad-pill" : "ok-pill"}`}>{account.disconnected ? "Disconnected" : "Connected"}</span>
+                    : <span className="pill">Not connected</span>}
+                </div>
+                <div className="section-card-body">
+                  {account && (
+                    <div className="forge-account">
+                      {account.avatarUrl && <img className="forge-avatar" src={account.avatarUrl} alt="" width={36} height={36} referrerPolicy="no-referrer" />}
+                      <div>
+                        <b>{account.name}</b> <span className="muted">@{account.login}</span>
+                      </div>
+                    </div>
+                  )}
+                  {account?.disconnected && <p className="error" style={{ margin: 0 }}>{account.disconnected}</p>}
+                  {(!account || account.disconnected) && (
+                    <p className="muted">
+                      The hub asks for the <code>{SCOPE[kind]}</code> scope: read and write access to the repositories you can reach. It is
+                      the smallest one that can commit and approve in a private repository. The hub writes only when you click Approve.
+                    </p>
+                  )}
+                  <div className="inline">
+                    {(!account || account.disconnected) && <a className="btn primary" href={api.connectForgeUrl(kind, next)}>Connect {LABEL[kind]}</a>}
+                    {account && <button type="button" className="btn danger" onClick={() => void disconnect(kind)}>Disconnect {LABEL[kind]}</button>}
+                  </div>
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
       </Layout>
     </Screen>
   );

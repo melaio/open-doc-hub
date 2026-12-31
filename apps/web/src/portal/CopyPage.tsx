@@ -51,10 +51,14 @@ export const ASSISTANTS: Assistant[] = [
   { name: "Perplexity", color: "#20808d", icon: <PerplexityIcon />, url: (q) => `https://www.perplexity.ai/search?q=${enc(q)}` },
 ];
 
-/** AC3: the hub is private, so the assistant can't read the page from its URL: the prompt says it is in the clipboard. */
-export const assistantPrompt = (title: string, url: string): string =>
-  `I copied the docs page "${title}" (${url}) to my clipboard as Markdown. That link is on a private hub you can't open, ` +
-  "so I'll paste the page below. Read it, then help me with my questions about it.";
+/**
+ * AC3: a member page's URL is private, so the assistant can't read it: the prompt says the page is in the clipboard.
+ * isPublic: a page of SCR-PUBLIC-DOCS, whose URL anyone can open.
+ */
+export const assistantPrompt = (title: string, url: string, isPublic = false): string =>
+  `I copied the docs page "${title}" (${url}) to my clipboard as Markdown. ` +
+  (isPublic ? "Open that link, or I'll paste the page below. " : "That link is on a private hub you can't open, so I'll paste the page below. ") +
+  "Read it, then help me with my questions about it.";
 
 const decoded = (s: string): string => {
   try {
@@ -147,7 +151,7 @@ export function CopyPage({ ws, title, markdown, canRun = true }: { ws: string; t
   /** AC3: the copy starts first; the assistant opens while it is still a click (pop-up blockers). */
   function ask(a: Assistant) {
     void copy();
-    window.open(a.url(assistantPrompt(title, `${window.location.origin}${pageUrl}`)), "_blank", "noopener,noreferrer");
+    window.open(a.url(assistantPrompt(title, `${window.location.origin}${pageUrl}`, !pageUrl.startsWith("/w/"))), "_blank", "noopener,noreferrer");
     setOpen(false);
   }
 

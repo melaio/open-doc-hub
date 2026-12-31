@@ -113,8 +113,8 @@ export const categoryLabel = (category: string | null): string =>
   category ? category.split("/").map((s) => s.trim()).filter(Boolean).join(" › ") : "Other";
 
 /** The picker's groups, in the order the hub sorted the APIs (by category, none last). */
-export function byCategory(apis: ApiListed[]): { category: string | null; label: string; apis: ApiListed[] }[] {
-  const out: { category: string | null; label: string; apis: ApiListed[] }[] = [];
+export function byCategory<T extends { category: string | null }>(apis: T[]): { category: string | null; label: string; apis: T[] }[] {
+  const out: { category: string | null; label: string; apis: T[] }[] = [];
   for (const a of apis) {
     const last = out[out.length - 1];
     if (last && last.category === a.category) last.apis.push(a);
