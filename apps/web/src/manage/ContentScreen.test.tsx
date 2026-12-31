@@ -440,7 +440,8 @@ describe("US-H7.2 SCR-MANAGE-CONTENT", () => {
     await editor();
     await choose("Install", "Rename…");
     expect(await screen.findByText(/^Moved in the hub but not pushed/)).toHaveTextContent("the remote can't be reached");
-    expect(where()).toBe("/w/w/manage/content/start/setup");
+    // The message shows just before the page's new address opens.
+    await waitFor(() => expect(where()).toBe("/w/w/manage/content/start/setup"));
   });
 
   it("AC5: delete sends the page's version and closes it; a folder is named as one", async () => {
