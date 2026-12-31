@@ -87,13 +87,14 @@ export interface SearchAnswer {
 export interface SharedDocs { guides: string[]; endpoints: string[] }
 export const docKey = (...parts: string[]): string => parts.join('\u001f');
 
-/** Whole workspaces (a member's) and the shared pages and endpoints: the query's filter, in SQL (AC7, US-H5.3/AC3). */
-interface Reach { workspaces: string[]; shared?: SharedDocs }
+/**
+ * Whole workspaces (a member's) and the shared pages and endpoints: the query's filter, in SQL (AC7, US-H5.3/AC3).
+ * US-H12.1/AC3: without the guides in the top folders `except`, a public site's other languages.
+ */
+interface Reach { workspaces: string[]; shared?: SharedDocs; except?: string[] }
 const reaches = (q: Reach): boolean => q.workspaces.length > 0 || !!q.shared?.guides.length || !!q.shared?.endpoints.length;
 
-export interface SearchQuery {
-  workspaces: string[];
-  shared?: SharedDocs;
+export interface SearchQuery extends Reach {
   raw: string;
   terms: string[];
   kinds: SearchKind[];
@@ -344,16 +345,22 @@ function sqliteScope(q: Reach): { sql: string; params: unknown[] } {
     parts.push(`(kind = 'endpoint' AND (workspace || char(31) || collection || char(31) || route) IN (SELECT value FROM json_each(?)))`);
     params.push(JSON.stringify(q.shared.endpoints));
   }
-  return { sql: parts.length ? `(${parts.join(' OR ')})` : '0', params };
+  let sql = parts.length ? `(${parts.join(' OR ')})` : '0';
+  if (q.except?.length) {
+    sql += ` AND NOT (kind = 'guide' AND (${q.except.map(() => 'file LIKE ?').join(' OR ')}))`;
+    params.push(...q.except.map((folder) => `${folder}/%`));
+  }
+  return { sql, params };
 }
 
-/** Postgres: the reach as one condition on parameters $at, $at+1 and $at+2. */
+/** Postgres: the reach as one condition on parameters $at to $at+3. */
 function pgScope(q: Reach, at: number): { sql: string; params: unknown[] } {
   return {
     sql: `(workspace = ANY($${at}::text[])
       OR (kind = 'guide' AND (workspace || chr(31) || file) = ANY($${at + 1}::text[]))
-      OR (kind = 'endpoint' AND (workspace || chr(31) || collection || chr(31) || route) = ANY($${at + 2}::text[])))`,
-    params: [q.workspaces, q.shared?.guides ?? [], q.shared?.endpoints ?? []],
+      OR (kind = 'endpoint' AND (workspace || chr(31) || collection || chr(31) || route) = ANY($${at + 2}::text[])))
+      AND NOT (kind = 'guide' AND file LIKE ANY($${at + 3}::text[]))`,
+    params: [q.workspaces, q.shared?.guides ?? [], q.shared?.endpoints ?? [], (q.except ?? []).map((folder) => `${folder}/%`)],
   };
 }
 
@@ -545,11 +552,11 @@ export class PostgresSearch implements SearchBackend {
         `SELECT doc_id, workspace, kind, title, heading, body, breadcrumb, route, method, path, url, section, collection, file, preview
          FROM search_docs, to_tsquery('simple', $1) AS query
          WHERE query @@ search_vector AND kind = $2 AND ${scope.sql}
-         ORDER BY (CASE WHEN lower(path) = lower($6) OR lower(route) = lower($6) OR lower(method) = lower($6) THEN 0 ELSE 1 END),
-           (CASE WHEN title_text LIKE '%' || $7 || '%' THEN 0 ELSE 1 END),
+         ORDER BY (CASE WHEN lower(path) = lower($7) OR lower(route) = lower($7) OR lower(method) = lower($7) THEN 0 ELSE 1 END),
+           (CASE WHEN title_text LIKE '%' || $8 || '%' THEN 0 ELSE 1 END),
            (CASE WHEN heading = '' THEN 0 ELSE 1 END),
            ts_rank(search_vector, query) DESC
-         LIMIT $8`,
+         LIMIT $9`,
         [query, kind, ...scope.params, exact, stem, q.limit],
       );
       hits.push(...rows.map((r) => rowHit(r, q.terms)));
@@ -564,8 +571,8 @@ export class PostgresSearch implements SearchBackend {
     try {
       const rows = await this.db.query<Row>(
         `SELECT word FROM search_docs, unnest(string_to_array(title_text, ' ')) AS word
-         WHERE kind = ANY($1::text[]) AND ${scope.sql} AND length(word) > 2 AND word % $5
-         GROUP BY word ORDER BY max(similarity(word, $5)) DESC LIMIT 1`,
+         WHERE kind = ANY($1::text[]) AND ${scope.sql} AND length(word) > 2 AND word % $6
+         GROUP BY word ORDER BY max(similarity(word, $6)) DESC LIMIT 1`,
         [q.kinds, ...scope.params, term],
       );
       if (rows[0]?.word) return str(rows[0].word);
@@ -608,8 +615,9 @@ export class SearchService {
   /**
    * API-SEARCH-QUERY: the visible workspaces are the query's own filter (AC7), never a later one. US-H5.3/AC3: so are
    * the pages and endpoints shared with a group reader, read per query (AC5: a change shows on the next one).
+   * US-H12.1/AC3: `except` names the top guide folders left out.
    */
-  async answer(visible: Set<string> | undefined, params: { q?: unknown; scope?: unknown; ws?: unknown }, shared?: SharedDocs): Promise<SearchAnswer> {
+  async answer(visible: Set<string> | undefined, params: { q?: unknown; scope?: unknown; ws?: unknown }, shared?: SharedDocs, except?: string[]): Promise<SearchAnswer> {
     const started = Date.now();
     const text = typeof params.q === 'string' ? params.q.slice(0, 500) : '';
     const parsed = parseQuery(text);
@@ -617,7 +625,7 @@ export class SearchService {
     const workspaces = await this.names(visible, params.ws);
     const want = typeof params.ws === 'string' ? params.ws.trim() : '';
     const inWs = (key: string): boolean => !want || key.startsWith(docKey(want, ''));
-    const reach: Reach = { workspaces, shared: { guides: (shared?.guides ?? []).filter(inWs), endpoints: (shared?.endpoints ?? []).filter(inWs) } };
+    const reach: Reach = { workspaces, shared: { guides: (shared?.guides ?? []).filter(inWs), endpoints: (shared?.endpoints ?? []).filter(inWs) }, except };
     const groups: SearchGroup[] = KINDS_OF[scope].map((kind) => ({ kind, label: KIND_LABEL[kind], count: 0, hits: [] }));
     if (!parsed.terms.length || !reaches(reach)) {
       return { query: parsed.raw, scope, terms: parsed.terms, total: 0, groups, tookMs: Date.now() - started };

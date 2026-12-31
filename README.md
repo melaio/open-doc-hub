@@ -29,7 +29,7 @@ Open Doc Hub is one server where your teams write Markdown guides, publish OpenA
 
 The requests are Beepost notebooks. Beepost is the HTTP client of Melaio, a developer app: requests, flows and environments with `{{variables}}`. You don't need Melaio to use the hub.
 
-**Status:** version 0.1, before the first release. Until a release is published, [run it from source](#from-source). Docs in several languages and a custom domain per site are planned, not available yet.
+**Status:** version 0.1, before the first release. Until a release is published, [run it from source](#from-source).
 
 ## Features
 
@@ -318,6 +318,35 @@ Then set two variables on the hub:
 - `HUB_TRUST_PROXY=uniquelocal`, so the hub reads each visitor's address and `https` from the proxy's headers. Use the proxy's own address or CIDR when it is on another network.
 
 Don't publish port 8080 to the internet next to the proxy.
+
+### A public site on its own domain
+
+A workspace's public site can have its own domain, such as `docs.example.com`, with short addresses and without the hub's app or sign-in page. With the hub at `hub.example.com`:
+
+1. Point the DNS of `docs.example.com` at the proxy.
+2. Send both names to the hub. Caddy gets a certificate for each and passes the name on:
+
+   ```caddyfile
+   hub.example.com, docs.example.com {
+   	reverse_proxy hub:8080
+   }
+   ```
+
+3. Set these variables on the hub:
+
+   ```sh
+   HUB_PUBLIC_URL=https://hub.example.com
+   HUB_TRUST_PROXY=uniquelocal
+   HUB_PUBLIC_DOCS=on
+   ```
+
+4. As an org admin, open the workspace's Manage · Settings and save `docs.example.com` as its Domain.
+
+`https://docs.example.com/` now opens the site, and its old address `https://hub.example.com/<site>/…` redirects there. The domain answers 404 until the workspace has a public page.
+
+Removing the domain brings the old address back. A browser or a proxy may still show its copy of a page for up to a minute. Take the name out of the proxy too, or it opens the hub itself.
+
+The hub finds the site by the request's host. It reads `X-Forwarded-Host` only from a proxy that `HUB_TRUST_PROXY` names. A proxy that doesn't send that header must pass the `Host` header on unchanged (nginx: `proxy_set_header Host $host;`), and `X-Forwarded-Proto` so that the hub knows about `https`.
 
 ## Data, backup and upgrades
 

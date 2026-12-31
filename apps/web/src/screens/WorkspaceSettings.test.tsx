@@ -39,6 +39,9 @@ const HISTORY_PAGE_2 = {
 };
 
 let historyPages: string[];
+/** US-H12.5: whether ME is an org admin, and the site's domain. */
+let orgAdmin: boolean;
+let domain: string | null;
 
 async function hub(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const { pathname, searchParams } = new URL(String(input), "http://hub.test");
@@ -46,7 +49,7 @@ async function hub(input: RequestInfo | URL, init: RequestInit = {}): Promise<Re
   const body = typeof init.body === "string" ? (JSON.parse(init.body) as Record<string, string>) : undefined;
   if (method !== "GET") calls.push({ method, path: pathname, body });
   const at = `/api/workspaces/${wsName}`;
-  if (pathname === "/api/auth/me") return reply(200, { user: ME, csrfToken: "csrf-1" });
+  if (pathname === "/api/auth/me") return reply(200, { user: { ...ME, admin: orgAdmin }, csrfToken: "csrf-1" });
   if (pathname === "/api/workspaces") {
     return reply(200, { workspaces: [{ name: wsName, createdAt: "", role }, { name: "other", createdAt: "", role: "editor" }] });
   }
@@ -60,7 +63,13 @@ async function hub(input: RequestInfo | URL, init: RequestInit = {}): Promise<Re
   }
   if (method === "PATCH" && pathname === `${at}/collections/c`) return reply(200, { workspace: wsName, name: body!.name, createdAt: "" });
   // US-H5.5: the public site's slug.
-  if (pathname === `${at}/site` && method === "GET") return reply(200, { slug: wsName, own: false, url: `https://docs.test/${wsName}`, publicDocs: true, canSet: true });
+  const site = () => ({ slug: wsName, own: false, domain, url: domain ? `https://${domain}` : `https://docs.test/${wsName}`, publicDocs: true, canSet: true });
+  if (pathname === `${at}/site` && method === "GET") return reply(200, site());
+  // US-H12.5: and its domain.
+  if (pathname === `${at}/site/domain` && method === "PUT") {
+    domain = body!.domain ?? null;
+    return reply(200, site());
+  }
   if (pathname === `${at}/site` && method === "PUT") return reply(200, { slug: body!.slug, own: true, url: `https://docs.test/${body!.slug}`, publicDocs: true, canSet: true });
   // US-H5.6: the publish history.
   if (pathname === `${at}/publish/history`) {
@@ -97,6 +106,8 @@ beforeEach(() => {
   wsName = "w";
   calls = [];
   historyPages = [];
+  orgAdmin = false;
+  domain = null;
   vi.stubGlobal("fetch", vi.fn(hub));
 });
 afterEach(() => {
@@ -186,6 +197,24 @@ describe("US-H3.1 SCR-WORKSPACE-SETTINGS", () => {
     await user.type(field, "w-docs");
     await user.click(save);
     await vi.waitFor(() => expect(calls).toContainEqual({ method: "PUT", path: "/api/workspaces/w/site", body: { slug: "w-docs" } }));
+  });
+
+  it("US-H12.5/AC1: an org admin sets and removes the site's domain; an owner who isn't one has no field for it", async () => {
+    const user = userEvent.setup();
+    const { unmount } = open("/w/w/settings");
+    await screen.findByLabelText("Site slug");
+    expect(screen.queryByLabelText("Domain")).toBeNull();
+    unmount();
+
+    orgAdmin = true;
+    open("/w/w/settings");
+    await user.type(await screen.findByLabelText("Domain"), "docs.example.com");
+    await user.click(screen.getByRole("button", { name: "Save domain" }));
+    expect(await screen.findByRole("link", { name: "https://docs.example.com" })).toBeInTheDocument();
+    expect(calls).toContainEqual({ method: "PUT", path: "/api/workspaces/w/site/domain", body: { domain: "docs.example.com" } });
+    await user.click(screen.getByRole("button", { name: "Remove domain" }));
+    expect(await screen.findByRole("link", { name: "https://docs.test/w" })).toBeInTheDocument();
+    expect(calls).toContainEqual({ method: "PUT", path: "/api/workspaces/w/site/domain", body: { domain: null } });
   });
 
   it("US-H5.6/AC3: SCR-PUBLISH-HISTORY lists the changes; a deleted group and an offboarded user still read", async () => {

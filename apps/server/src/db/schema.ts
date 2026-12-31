@@ -159,6 +159,14 @@ export const siteSlugs = sqliteTable("site_slugs", {
   updatedAt: text("updated_at").notNull(),
 });
 
+// US-H12.5: the domain a workspace's public site has for itself, unique on the hub (storage/slugs.ts).
+export const siteDomains = sqliteTable("site_domains", {
+  workspaceId: text("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  domain: text("domain").notNull().unique(),
+  updatedBy: text("updated_by"),
+  updatedAt: text("updated_at").notNull(),
+});
+
 // US-H5.5: an old site slug, redirecting to its workspace's current site.
 export const siteRedirects = sqliteTable("site_redirects", {
   slug: text("slug").primaryKey(),
@@ -292,6 +300,8 @@ export const docsSources = sqliteTable("docs_sources", {
   updatedAt: text("updated_at").notNull(),
   /** US-H7.6/AC2: the secret API-SOURCE-WEBHOOK checks a push's signature with, sealed like the token (key_id). */
   webhookSecret: text("webhook_secret"),
+  /** US-H12.4: 1 while its guides are read only in the hub; 0, or null on a source attached before it: editable. */
+  readOnly: integer("read_only"),
 }, (t) => [unique().on(t.workspaceId, t.mount)]);
 
 // US-H7.6/AC6: a git source's sync events (the attach and each pull); SCR-MANAGE-SOURCES shows the last 20, older ones
@@ -360,7 +370,7 @@ export const forgeAccounts = sqliteTable("forge_accounts", {
 
 export const sqliteTables = {
   workspaces, collections, notebooks, users, sessions, members, apiTokens, secretKeys, envSecrets, workspaceEnv, secretReveals,
-  userGroups, userGroupMembers, docAudiences, siteSlugs, siteRedirects, docSlugs, docRedirects, publishEvents, trashItems,
+  userGroups, userGroupMembers, docAudiences, siteSlugs, siteDomains, siteRedirects, docSlugs, docRedirects, publishEvents, trashItems,
   commentThreads, comments, notifications, docsSources, gitSyncEvents, specRepos, specRules, forgeAccounts,
 };
 
@@ -495,6 +505,13 @@ const pgSiteSlugs = pgTable("site_slugs", {
   updatedAt: pgText("updated_at").notNull(),
 });
 
+const pgSiteDomains = pgTable("site_domains", {
+  workspaceId: pgText("workspace_id").primaryKey().references(() => pgWorkspaces.id, { onDelete: "cascade" }),
+  domain: pgText("domain").notNull().unique(),
+  updatedBy: pgText("updated_by"),
+  updatedAt: pgText("updated_at").notNull(),
+});
+
 const pgSiteRedirects = pgTable("site_redirects", {
   slug: pgText("slug").primaryKey(),
   workspaceId: pgText("workspace_id").notNull().references(() => pgWorkspaces.id, { onDelete: "cascade" }),
@@ -595,6 +612,7 @@ const pgDocsSources = pgTable("docs_sources", {
   attachedAt: pgText("attached_at"),
   updatedAt: pgText("updated_at").notNull(),
   webhookSecret: pgText("webhook_secret"),
+  readOnly: pgInteger("read_only"),
 }, (t) => [pgUnique().on(t.workspaceId, t.mount)]);
 
 const pgGitSyncEvents = pgTable("git_sync_events", {
@@ -652,7 +670,7 @@ export const pgTables = {
   users: pgUsers, sessions: pgSessions, members: pgMembers, apiTokens: pgApiTokens,
   secretKeys: pgSecretKeys, envSecrets: pgEnvSecrets, workspaceEnv: pgWorkspaceEnv, secretReveals: pgSecretReveals,
   userGroups: pgUserGroups, userGroupMembers: pgUserGroupMembers, docAudiences: pgDocAudiences,
-  siteSlugs: pgSiteSlugs, siteRedirects: pgSiteRedirects, docSlugs: pgDocSlugs, docRedirects: pgDocRedirects,
+  siteSlugs: pgSiteSlugs, siteDomains: pgSiteDomains, siteRedirects: pgSiteRedirects, docSlugs: pgDocSlugs, docRedirects: pgDocRedirects,
   publishEvents: pgPublishEvents, trashItems: pgTrashItems,
   commentThreads: pgCommentThreads, comments: pgComments, notifications: pgNotifications,
   docsSources: pgDocsSources, gitSyncEvents: pgGitSyncEvents, specRepos: pgSpecRepos, specRules: pgSpecRules, forgeAccounts: pgForgeAccounts,
@@ -785,6 +803,12 @@ export const DDL = [
     updated_by text,
     updated_at text NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS site_domains (
+    workspace_id text PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+    domain text NOT NULL UNIQUE,
+    updated_by text,
+    updated_at text NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS site_redirects (
     slug text PRIMARY KEY,
     workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -880,7 +904,8 @@ export const DDL = [
     attached_by text,
     attached_at text,
     updated_at text NOT NULL,
-    webhook_secret text
+    webhook_secret text,
+    read_only integer
   )`,
   // H14.1: a workspace's docs sources, each at its own guide folder (mount; '' is the root); seal_id is the owner id its
   // secrets were sealed with. The same statement on SQLite and Postgres.
@@ -906,6 +931,7 @@ export const DDL = [
     attached_at text,
     updated_at text NOT NULL,
     webhook_secret text,
+    read_only integer,
     UNIQUE (workspace_id, mount)
   )`,
   // US-H7.6/AC6: the git sync events, the same statement on SQLite and Postgres.
@@ -1047,6 +1073,9 @@ export const ADDED_COLUMNS: readonly { table: string; column: string; type: stri
   { table: "comment_threads", column: "resolved_at", type: "text" },
   // US-H7.6/AC2: the webhook's secret, on a git_sources table made by US-H7.5.
   { table: "git_sources", column: "webhook_secret", type: "text" },
+  // US-H12.4/AC6: null on the sources attached before it, which stay editable.
+  { table: "git_sources", column: "read_only", type: "integer" },
+  { table: "docs_sources", column: "read_only", type: "integer" },
   // H14.1: the docs source of a sync event.
   { table: "git_sync_events", column: "source_id", type: "text" },
   // US-H10.3: a workspace's favicon, on a workspace_brand table made by US-H10.2.
@@ -1054,7 +1083,7 @@ export const ADDED_COLUMNS: readonly { table: string; column: string; type: stri
 ];
 
 const SOURCE_COLUMNS = `state, url, branch, folder, credential, token, private_key, key_id, public_key, head, last_pull_at,
-  last_push_at, last_error, attached_by, attached_at, updated_at, webhook_secret`;
+  last_push_at, last_error, attached_by, attached_at, updated_at, webhook_secret, read_only`;
 
 /**
  * H14.1: each row of git_sources becomes the workspace's source at the root, then goes, so a detached root never comes back.

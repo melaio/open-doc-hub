@@ -403,6 +403,37 @@ describe("UC-004 the editors of a folder where a repository is attached", () => 
   });
 });
 
+describe("US-H12.4 one repository of several read only in the hub", () => {
+  it("AC2 no page is saved there, moved into it or out of it, and none is left at two paths; the other repository stays editable", async () => {
+    await workspace("frozen");
+    const url = remote.url(billingOf("frozen"));
+    const set = await admin({ method: "PUT", url: "/api/workspaces/frozen/sources", payload: { mount: BILLING, readOnly: true } });
+    expect(set.statusCode, set.body).toBe(200);
+    expect(set.json()).toMatchObject({ url, readOnly: true });
+    const { sources } = (await admin({ method: "GET", url: "/api/workspaces/frozen/sources" })).json();
+    expect(sources.map((s: { mount: string; readOnly: boolean }) => [s.mount, s.readOnly])).toEqual([["", false], [BILLING, true]]);
+
+    const heads = async () => [await remote.head(teamOf("frozen")), await remote.head(billingOf("frozen"))];
+    const before = { heads: await heads(), files: await filesUnder(join(hub.dataDir, "frozen")) };
+    const move = (from: string, to: string) => ed({ method: "POST", url: "/api/workspaces/frozen/guides/move", payload: { from, to, kind: "page" } });
+    const setup = await read("frozen", `${BILLING}/setup`);
+    for (const res of [
+      await save("frozen", `${BILLING}/setup`, "# Setup\n\nFrom the hub.\n", setup.etag),
+      await move(`${BILLING}/setup`, "setup"),
+      await move("services/overview", `${BILLING}/overview`),
+    ]) {
+      expect(res.statusCode, res.body).toBe(409);
+      expect(res.json()).toMatchObject({ error: expect.stringContaining(BILLING), repository: url });
+    }
+    expect({ heads: await heads(), files: await filesUnder(join(hub.dataDir, "frozen")) }).toEqual(before);
+
+    const overview = await read("frozen", "services/overview");
+    const saved = await save("frozen", "services/overview", "# All services\n\nFrom the hub.\n", overview.etag);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json().git).toMatchObject({ mount: "", pushed: true });
+  });
+});
+
 describe("H14.4 a repository that can't be reached", () => {
   it("UC-003/AC6 keeps the change and tells the editor it isn't pushed yet; the root's goes on, and the next save pushes both", async () => {
     await workspace("offline");

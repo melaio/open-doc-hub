@@ -220,8 +220,8 @@ export const listCollections = async (ws: string): Promise<Collection[]> =>
 export const createCollection = (ws: string, name: string): Promise<Collection> =>
   json(send("POST", `${wsUrl(ws)}/collections`, { json: { name } }));
 
-/** US-H5.5: a workspace's public site: its slug (null: none yet), whether it set it itself, and the site's URL. */
-export interface SiteSlug { slug: string | null; own: boolean; url: string | null; publicDocs: boolean; canSet: boolean }
+/** US-H5.5: a workspace's public site: its slug (null: none yet), whether it set it itself, and the site's URL. US-H12.5: domain, its own one. */
+export interface SiteSlug { slug: string | null; own: boolean; domain?: string | null; url: string | null; publicDocs: boolean; canSet: boolean }
 /** US-H5.6: an audience as the history keeps it (a group's name null once it is deleted); null: none of its own. */
 export type AudienceValue = { audience: string; groups: { id: string; name: string | null }[] };
 /** US-H5.6: a slug as the history keeps it: the one in use and whether it was the target's own. */
@@ -242,6 +242,9 @@ export const getSite = (ws: string): Promise<SiteSlug> => json(send("GET", `${ws
 
 // API-SITE-SLUG-SET — slug null: back to the workspace's name
 export const setSite = (ws: string, slug: string | null): Promise<SiteSlug> => json(send("PUT", `${wsUrl(ws)}/site`, { json: { slug } }));
+
+// API-SITE-DOMAIN-SET — domain null: removes it; org admins only (US-H12.5)
+export const setSiteDomain = (ws: string, domain: string | null): Promise<SiteSlug> => json(send("PUT", `${wsUrl(ws)}/site/domain`, { json: { domain } }));
 
 // API-PUBLISH-HISTORY — who changed which audience or slug and when, newest first, 50 a page; owners only (US-H5.6)
 export const publishHistory = (ws: string, page = 1): Promise<PublishPage> => json(send("GET", `${wsUrl(ws)}/publish/history?page=${page}`));
@@ -510,8 +513,10 @@ export interface GitSource {
   lastError: string | null;
   attachedAt: string | null;
   attachedBy: string | null;
+  /** US-H12.4: the guides are changed in the repository only. */
+  readOnly: boolean;
 }
-export interface GitSourceInput { url: string; branch?: string; folder?: string; credential: GitCredential; token?: string; confirm?: boolean }
+export interface GitSourceInput { url: string; branch?: string; folder?: string; credential: GitCredential; token?: string; confirm?: boolean; readOnly?: boolean }
 
 // API-SOURCE-GET — the attached repository, and the public half of a generated deploy key
 export const getSource = (ws: string): Promise<{ source: GitSource | null; deployKey: string | null }> => json(send("GET", `${wsUrl(ws)}/source`));
@@ -542,6 +547,9 @@ export const testSource = (ws: string, input: GitSourceInput): Promise<{ branch:
 
 // API-SOURCE-SET — clones the repository into the guides folder; 409 with { pages, files } until confirm
 export const setSource = (ws: string, input: GitSourceInput): Promise<GitSource> => json(send("PUT", `${wsUrl(ws)}/source`, { json: input }));
+
+// API-SOURCE-SET — US-H12.4: the attached repository read only in the hub, or not; 409 with { unpushed } while commits wait
+export const setSourceReadOnly = (ws: string, readOnly: boolean): Promise<GitSource> => json(send("PUT", `${wsUrl(ws)}/source`, { json: { readOnly } }));
 
 // API-SOURCE-DELETE — detaches it; the files stay as plain guides
 export async function deleteSource(ws: string): Promise<void> {

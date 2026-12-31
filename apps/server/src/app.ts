@@ -21,7 +21,7 @@ import { groupRoutes } from "./routes/groups";
 import { guideRoutes, trashGuide } from "./routes/guides";
 import { searchRoutes } from "./routes/search";
 import { SearchService } from "./search";
-import { markdownRoutes, markdownUrl } from "./routes/markdown";
+import { markdownRoutes } from "./routes/markdown";
 import { healthRoutes } from "./routes/health";
 import { mcpRoutes } from "./routes/mcp";
 import type { Tool } from "./mcp/tools";
@@ -43,7 +43,7 @@ import { brandRoutes } from "./routes/brand";
 import { linkReportRoutes } from "./routes/linkreport";
 import { openapiRoutes } from "./routes/openapi";
 import { overviewRoutes } from "./routes/overview";
-import { PublicSite, publicRoutes, publicSiteUrl } from "./routes/public";
+import { hubUrl, PublicSite, publicRoutes, siteDomains } from "./routes/public";
 import { runRoutes } from "./routes/run";
 import { secretRoutes } from "./routes/secrets";
 import { sourceRoutes } from "./routes/sources";
@@ -157,7 +157,7 @@ export async function buildApp(opts: HubOptions): Promise<FastifyInstance> {
   const maxBytes = opts.maxNotebookBytes ?? MAX_NOTEBOOK_BYTES;
   const database = await openDatabase(opts.databaseUrl || defaultDatabaseUrl(dataDir));
   // US-H2.4/AC2: `/w/<ws>/<page>.md` is the page's Markdown view (routes/markdown.ts), under the page's access rule.
-  const app = Fastify({ logger: opts.logger ?? false, bodyLimit: maxBytes, trustProxy: opts.trustProxy ?? false, rewriteUrl: (req) => publicSiteUrl(markdownUrl(req.url ?? "/")) });
+  const app = Fastify({ logger: opts.logger ?? false, bodyLimit: maxBytes, trustProxy: opts.trustProxy ?? false, rewriteUrl: (req) => hubUrl(req) });
   app.addHook("onClose", async () => database.close());
   app.addHook("onClose", async () => net.close());
   try {
@@ -238,6 +238,8 @@ export async function buildApp(opts: HubOptions): Promise<FastifyInstance> {
     const audiences = new AudienceStore(database, guides, apiref, publish.publicDocs);
     // US-H5.5: the public site's slugs and the redirects from old URLs.
     const slugs = new SlugStore(database, guides);
+    // US-H12.5: a site's own domain answers that site only; the first hook, so nothing else sees such a request.
+    siteDomains(app, slugs, opts.publicUrl);
     // US-H1.3: one access check for every route, set before any route is registered.
     accessControl(app, auth, audiences);
     await app.register(authRoutes, { auth, readers: audiences });

@@ -29,6 +29,8 @@ async function emptyDatabase(url: string): Promise<void> {
     await d.db.delete(d.t.apiTokens);
     await d.db.delete(d.t.sessions);
     await d.db.delete(d.t.members);
+    await d.db.delete(d.t.userGroupMembers);
+    await d.db.delete(d.t.userGroups);
     await d.db.delete(d.t.notebooks);
     await d.db.delete(d.t.collections);
     await d.db.delete(d.t.workspaces);

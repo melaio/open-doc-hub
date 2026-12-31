@@ -13,9 +13,12 @@ export const RESERVED_SITES: ReadonlySet<string> = new Set([
 ]);
 
 export interface PublicApi { collection: string; title: string; version: string; category: string | null; slug: string; url: string }
+/** US-H12.1: tag, the language's top folder; name, in that language; url, its first public page. */
+export interface PublicLanguage { tag: string; name: string; url: string }
 /** pages: each visible guide page's public URL, by guide path. */
 /** US-H10.2: brand, the site's logo, name and colour (null fields: the hub's default). */
-export interface PublicTree { site: string; guides: GuideNode[]; pages: Record<string, string>; apis: PublicApi[]; brand?: import("../api").Brand | null }
+/** US-H12.1: languages, none for a site in one language. */
+export interface PublicTree { site: string; guides: GuideNode[]; pages: Record<string, string>; apis: PublicApi[]; languages?: PublicLanguage[]; brand?: import("../api").Brand | null }
 /** links: a guide's links and images that lead somewhere public, as written, with their URLs (a file: API-PUBLIC-ASSET). */
 export type PublicPage = (
   | { kind: "guide"; path: string; title: string; description: string; body: string; markdown: string; links?: Record<string, string> }
@@ -28,8 +31,8 @@ export const publicGuideUrl = (site: string, path: string): string => `/${enc(si
 export const publicApisUrl = (site: string): string => `/${enc(site)}/api`;
 /** An API's public URL from its slug. */
 export const publicApiUrl = (site: string, slug: string): string => `/${enc(site)}/api/${enc(slug)}`;
-export const publicEndpointUrl = (site: string, slug: string, method: string, path: string): string =>
-  `${publicApiUrl(site, slug)}/${method.toUpperCase()}${seg(path)}`;
+/** An endpoint's, from its API's URL. */
+export const publicEndpointUrl = (apiUrl: string, method: string, path: string): string => `${apiUrl}/${method.toUpperCase()}${seg(path)}`;
 
 // API-PUBLIC-TREE
 export async function getPublicTree(site: string): Promise<PublicTree> {
@@ -41,7 +44,7 @@ export async function getPublicPage(site: string, path: string): Promise<PublicP
   return (await send("GET", `/api/public/${enc(site)}/page?path=${enc(path)}`)).json() as Promise<PublicPage>;
 }
 
-// API-PUBLIC-SEARCH
-export async function searchPublic(site: string, q: string, scope: SearchScope = "all"): Promise<SearchAnswer> {
-  return (await send("GET", `/api/public/${enc(site)}/search?q=${enc(q)}&scope=${scope}`)).json() as Promise<SearchAnswer>;
+// API-PUBLIC-SEARCH — lang: the pages of that language and of none (US-H12.1/AC3)
+export async function searchPublic(site: string, q: string, scope: SearchScope = "all", lang?: string): Promise<SearchAnswer> {
+  return (await send("GET", `/api/public/${enc(site)}/search?q=${enc(q)}&scope=${scope}${lang ? `&lang=${enc(lang)}` : ""}`)).json() as Promise<SearchAnswer>;
 }

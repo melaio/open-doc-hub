@@ -1,6 +1,9 @@
 // US-H5.2 — audiences on guide folders and pages, APIs, tag folders and endpoints: set and cleared with HUB_PUBLISH_ROLE
 // (owner by default), public only with HUB_PUBLIC_DOCS on, inherited from the nearest ancestor (else members), kept
 // across a guide move (API-GUIDE-MOVE) and an OpenAPI re-sync. Also US-H5.1/AC3: deleting a group never opens a page.
+// US-H12.3 — one audience for all guides ({ guides: "all" }): what a page or folder without a setting on its path takes.
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { publishRoleOf } from "../src/auth/roles";
 import { addUser, collection, login, startHub, withSession, type Hub, type Send, type StartOptions } from "./hub";
@@ -213,5 +216,157 @@ describe("US-H5.2 audiences", () => {
     expect((await hub.app.inject({ method: "DELETE", url: `/api/groups/${g1}` })).statusCode).toBe(204);
     expect((await get({ page: "start/intro" })).json()).toMatchObject({ own: MEMBERS, effective: MEMBERS });
     expect((await get({ page: "start/more/page" })).json().own).toEqual({ audience: "groups", groups: [{ id: g2, name: "Support" }] });
+  });
+});
+
+describe("US-H12.3 one audience for all guides", () => {
+  const ALL = { guides: "all" };
+  const FROM_ALL = { type: "guides" };
+  const setOk = async (target: Target, audience: string, groups?: string[]) => {
+    const res = await set(target, audience, groups);
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json();
+  };
+
+  it("AC1: { guides: all } is set, read and cleared; a page or folder with no setting on its path inherits it, else members", async () => {
+    await start();
+    const g = await group("Partners");
+    const partners = { audience: "groups", groups: [{ id: g, name: "Partners" }] };
+    expect(await setOk(ALL, "public")).toMatchObject({ target: FROM_ALL, own: PUBLIC, effective: PUBLIC, from: FROM_ALL });
+    const all = await get(ALL);
+    expect(all.statusCode, all.body).toBe(200);
+    expect(all.headers["x-api-id"]).toBe("API-AUDIENCE-GET");
+    expect(all.json()).toMatchObject({ target: FROM_ALL, own: PUBLIC, effective: PUBLIC, from: FROM_ALL, publicDocs: true, canSet: true });
+    for (const target of [{ page: "top" }, { folder: "start" }, { folder: "start/more" }, { page: "start/more/page" }] as Target[]) {
+      expect((await get(target)).json(), JSON.stringify(target)).toMatchObject({ own: null, effective: PUBLIC, from: FROM_ALL });
+    }
+    // The guides only: an API keeps its own audience.
+    expect((await get({ api: "api" })).json()).toMatchObject({ own: null, effective: MEMBERS, from: null });
+
+    await setOk(ALL, "groups", [g]);
+    expect((await get({ page: "start/more/page" })).json()).toMatchObject({ own: null, effective: partners, from: FROM_ALL });
+    // A parent folder is nearer than all guides.
+    await setOk({ folder: "start" }, "public");
+    expect((await get({ page: "start/more/page" })).json()).toMatchObject({ effective: PUBLIC, from: { type: "folder", path: "start" } });
+    expect((await get({ page: "top" })).json()).toMatchObject({ effective: partners, from: FROM_ALL });
+
+    expect(await setOk(ALL, "inherit")).toMatchObject({ own: null, effective: MEMBERS, from: null });
+    expect((await get({ page: "top" })).json()).toMatchObject({ own: null, effective: MEMBERS, from: null });
+
+    for (const bad of [{ guides: "some" }, { guides: "all", page: "top" }, { guides: "all", api: "api" }] as Target[]) {
+      expect((await set(bad, "members")).statusCode, JSON.stringify(bad)).toBe(400);
+    }
+  });
+
+  it("AC1: setting it needs the publish role, and public needs HUB_PUBLIC_DOCS", async () => {
+    await start({});
+    const asEditor = await signedIn(await addUser(hub, "ed@hub.test", "editor"));
+    expect((await set(ALL, "members", undefined, asEditor)).statusCode).toBe(403);
+    const off = await set(ALL, "public");
+    expect(off.statusCode, off.body).toBe(409);
+    expect(off.json().error).toMatch(/HUB_PUBLIC_DOCS/);
+    await setOk(ALL, "members");
+    expect((await get(ALL, asEditor)).json()).toMatchObject({ own: MEMBERS, publicDocs: false, canSet: false });
+  });
+
+  it("AC2: a top folder or page added later, in the hub or as a file a git pull writes, has that audience at once", async () => {
+    await start();
+    await setOk(ALL, "public");
+    await guide("later");
+    await guide("fresh/deep/page");
+    // Written straight into the guides folder, as a git pull brings it.
+    const root = join(hub.dataDir, "w", "guides");
+    await mkdir(join(root, "pulled"), { recursive: true });
+    await writeFile(join(root, "pulled", "new.md"), "---\ntitle: New\n---\nHello\n");
+    await writeFile(join(root, "single.md"), "---\ntitle: Single\n---\nHello\n");
+    const added: Target[] = [{ page: "later" }, { folder: "fresh" }, { page: "fresh/deep/page" }, { folder: "pulled" }, { page: "pulled/new" }, { page: "single" }];
+    for (const target of added) {
+      const res = await get(target);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json(), JSON.stringify(target)).toMatchObject({ own: null, effective: PUBLIC, from: FROM_ALL });
+    }
+  });
+
+  it("AC3: a folder or page keeps the audience it sets itself, members included, through a move and the trash", async () => {
+    await start();
+    const g = await group("Partners");
+    const partners = { audience: "groups", groups: [{ id: g, name: "Partners" }] };
+    await setOk({ folder: "start" }, "members");
+    await setOk({ page: "start/intro" }, "groups", [g]);
+    await setOk({ page: "top" }, "members");
+    await setOk(ALL, "public");
+    expect((await get({ folder: "start" })).json()).toMatchObject({ own: MEMBERS, effective: MEMBERS });
+    expect((await get({ page: "start/more/page" })).json()).toMatchObject({ effective: MEMBERS, from: { type: "folder", path: "start" } });
+    expect((await get({ page: "start/intro" })).json()).toMatchObject({ own: partners, effective: partners });
+    expect((await get({ page: "top" })).json()).toMatchObject({ own: MEMBERS, effective: MEMBERS });
+
+    // A folder's move takes its settings with it, and leaves the one of all guides.
+    const moved = await move("start", "begin");
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect((await get({ folder: "begin" })).json().own).toEqual(MEMBERS);
+    expect((await get({ page: "begin/intro" })).json().own).toEqual(partners);
+    expect((await get(ALL)).json().own).toEqual(PUBLIC);
+
+    // A page back from the trash is as private as it was.
+    const version = String((await admin({ method: "GET", url: "/api/workspaces/w/guides/top" })).headers.etag);
+    const gone = await admin({ method: "DELETE", url: "/api/workspaces/w/guides/top", headers: { "if-match": version } });
+    expect(gone.statusCode, gone.body).toBe(204);
+    expect((await get(ALL)).json().own).toEqual(PUBLIC);
+    const items = (await admin({ method: "GET", url: "/api/trash" })).json().items as { id: string; path: string }[];
+    const restored = await admin({ method: "POST", url: `/api/trash/${items.find((i) => i.path === "top")!.id}/restore` });
+    expect(restored.statusCode, restored.body).toBe(200);
+    expect((await get({ page: "top" })).json()).toMatchObject({ own: MEMBERS, effective: MEMBERS });
+
+    // Cleared, it takes the audience of all guides.
+    await setOk({ page: "top" }, "inherit");
+    expect((await get({ page: "top" })).json()).toMatchObject({ own: null, effective: PUBLIC, from: FROM_ALL });
+  });
+
+  it("AC5: API-AUDIENCE-GET counts the pages that follow the audience of all guides, for SCR-AUDIENCE-DIALOG", async () => {
+    await start();
+    const count = async (): Promise<unknown> => {
+      const res = await get(ALL);
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().pages;
+    };
+    expect(await count()).toBe(4);
+    await setOk({ page: "start/more/secret" }, "members");
+    expect(await count()).toBe(3);
+    await setOk({ folder: "start" }, "members");
+    expect(await count()).toBe(1);
+  });
+
+  it("AC6: API-PUBLISH-HISTORY shows each change of it, and none when nothing changes", async () => {
+    await start();
+    await setOk(ALL, "public");
+    await setOk(ALL, "public");
+    await setOk(ALL, "members");
+    await setOk(ALL, "inherit");
+    const res = await admin({ method: "GET", url: "/api/workspaces/w/publish/history" });
+    expect(res.statusCode, res.body).toBe(200);
+    const entries = res.json().entries as { kind: string; target: unknown; old: unknown; new: unknown }[];
+    expect(entries.map((e) => ({ kind: e.kind, target: e.target, old: e.old, new: e.new }))).toEqual([
+      { kind: "audience", target: FROM_ALL, old: MEMBERS, new: null },
+      { kind: "audience", target: FROM_ALL, old: PUBLIC, new: MEMBERS },
+      { kind: "audience", target: FROM_ALL, old: null, new: PUBLIC },
+    ]);
+  });
+
+  it("AC6: moving a page into or out of the audience of all guides needs the publish role when who reads it changes", async () => {
+    await start();
+    await setOk(ALL, "public");
+    await setOk({ folder: "start" }, "members");
+    const asEditor = await signedIn(await addUser(hub, "ed@hub.test", "editor"));
+    // Out of a members folder it would become public; into it, it would stop being public.
+    expect((await move("start/intro", "intro", asEditor)).statusCode).toBe(403);
+    expect((await move("top", "start/top", asEditor)).statusCode).toBe(403);
+    expect((await get({ page: "start/intro" })).json().effective).toEqual(MEMBERS);
+    // Public before and after.
+    const same = await move("top", "docs/top", asEditor);
+    expect(same.statusCode, same.body).toBe(200);
+    expect((await get({ page: "docs/top" })).json()).toMatchObject({ own: null, effective: PUBLIC, from: FROM_ALL });
+    const owner = await move("start/intro", "intro");
+    expect(owner.statusCode, owner.body).toBe(200);
+    expect((await get({ page: "intro" })).json().effective).toEqual(PUBLIC);
   });
 });

@@ -2,6 +2,7 @@
 // secret to copy (owners only, API-SOURCE-WEBHOOK-GET), the Pull now button (editors and owners, API-SOURCE-PULL), a failed
 // pull's error (AC5) and the last 20 sync events (API-SOURCE-EVENTS). H14.7 (UC-002/AC13): every repository of the
 // workspace in a table (API-SOURCE-LIST), the failing one marked. H14.8 (UC-002/AC3): a pasted list (API-SOURCE-SET-MANY).
+// US-H12.4/AC1: "Read only in the hub" (API-SOURCE-SET).
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -27,6 +28,9 @@ let many: { url: string; mount?: string; error?: string }[];
 let source: GitSource | null;
 /** What API-SOURCE-LIST answers; by default only the root's. */
 let listed: Listed[] | undefined;
+/** API-SOURCE-SET: the bodies sent, and an error it answers instead of storing them. */
+let sets: Partial<GitSource>[];
+let refusal: string | undefined;
 let events: SyncEvent[];
 let pullAnswer: { status: number; body: unknown };
 
@@ -34,6 +38,7 @@ const reply = (status: number, body: unknown) => new Response(JSON.stringify(bod
 const sourceOf = (patch: Partial<GitSource> = {}): GitSource => ({
   url: "https://git.example.test/acme/docs.git", branch: "main", folder: "docs", credential: "none", publicKey: null,
   lastPullAt: "2026-12-19T10:00:00.000Z", lastPushAt: null, head: HEAD, lastError: null, attachedAt: "2026-12-19T09:00:00.000Z", attachedBy: "u1",
+  readOnly: false,
   ...patch,
 });
 const listedAt = (mount: string, patch: Partial<GitSource> = {}): Listed => ({ ...sourceOf(patch), id: mount ? `id-${mount.replaceAll("/", "-")}` : "id-root", mount, onDetach: "keep" });
@@ -58,6 +63,13 @@ async function hub(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
   if (method === "DELETE" && pathname.startsWith("/api/workspaces/w/sources/")) {
     listed = listed?.filter((s) => !pathname.endsWith(`/${s.id}`));
     return new Response(null, { status: 204 });
+  }
+  if (method === "PUT" && pathname === "/api/workspaces/w/source") {
+    const body = JSON.parse(String(init?.body)) as Partial<GitSource>;
+    sets.push(body);
+    if (refusal) return reply(409, { error: refusal });
+    source = { ...(source ?? sourceOf()), ...body };
+    return reply(200, source);
   }
   if (pathname === HOOK_PATH) return role === "owner" ? reply(200, { path: HOOK_PATH, secret: SECRET }) : reply(403, { error: "owners only" });
   const answers: Record<string, unknown> = {
@@ -88,6 +100,8 @@ beforeEach(() => {
   asked = [];
   source = sourceOf();
   listed = undefined;
+  sets = [];
+  refusal = undefined;
   events = twenty();
   pullAnswer = { status: 200, body: { result: "unchanged", head: HEAD, changed: [], source } };
   vi.stubGlobal("fetch", vi.fn(hub));
@@ -252,5 +266,41 @@ describe("H14.8 SCR-MANAGE-SOURCES, a list of repositories", () => {
     expect(asked).toContain(`DELETE /api/workspaces/w/sources/${failed.id}`);
     await waitFor(async () => expect(bodyRows(await repositories())).toHaveLength(1));
     expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+  });
+});
+
+describe("US-H12.4/AC1 SCR-MANAGE-SOURCES: read only in the hub", () => {
+  const box = () => screen.findByRole("checkbox", { name: "Read only in the hub" });
+
+  it("an owner chooses it when attaching a repository", async () => {
+    const user = userEvent.setup();
+    source = null;
+    open();
+    expect(await box()).not.toBeChecked();
+    await user.type(screen.getByLabelText("Repository URL"), "https://git.example.test/acme/docs.git");
+    await user.click(await box());
+    await user.click(screen.getByRole("button", { name: "Attach repository" }));
+    expect(await screen.findByLabelText("Attached repository")).toHaveTextContent("in the repository only");
+    expect(sets).toEqual([{ url: "https://git.example.test/acme/docs.git", credential: "none", readOnly: true }]);
+    expect(await box()).toBeChecked();
+  });
+
+  it("an owner changes it later, and a refusal shows why; an editor sees it but can't change it", async () => {
+    const user = userEvent.setup();
+    refusal = "the hub has 2 commits that aren't pushed to the repository yet";
+    const first = open();
+    await user.click(await box());
+    expect(await within(await repoSection()).findByRole("alert")).toHaveTextContent(refusal);
+    expect(await box()).not.toBeChecked();
+    refusal = undefined;
+    await user.click(await box());
+    await waitFor(async () => expect(await box()).toBeChecked());
+    expect(sets).toEqual([{ readOnly: true }, { readOnly: true }]);
+    first.unmount();
+
+    role = "editor";
+    open();
+    expect(await screen.findByLabelText("Attached repository")).toHaveTextContent("in the repository only");
+    expect(screen.queryByRole("checkbox", { name: "Read only in the hub" })).toBeNull();
   });
 });

@@ -1,8 +1,11 @@
 // US-H4.3 — the MCP tools that write guides and notebook docs, called with API tokens on the hub's own tool list. The hub
 // runs with HUB_ENV_SETUP_ROLE=owner, so an env's doc needs an owner, as on API-NOTEBOOK-SAVE. H14.4 — the guide tools in a
-// workspace with git repositories, on the tokens' second workspace. UC-004/AC4 (H15.2): a guide folder limited to groups.
-import { readFile, writeFile } from "node:fs/promises";
+// workspace with git repositories, on the tokens' second workspace. US-H12.4/AC2: the tools that write guides, on a
+// workspace whose git source is read only in the hub. UC-004/AC4 (H15.2): a guide folder limited to groups.
+import { execFile } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ROLES, type Role } from "../src/auth/roles";
 import { addUser, bearer, collection, fixture, importBytes, login, setRole, sha256, startHub, withSession, type Hub } from "./hub";
@@ -349,5 +352,65 @@ describe("US-H4.3/AC5 viewer token", () => {
     expect((await refused("viewer", "read_guide", { path: "locked/new" })).status).toBe(404);
     expect(await onDisk(guideFile(path))).toBe(text);
     expect(await onDisk(notebookFile(file))).toBe(bytes);
+  });
+});
+
+// Last in this file: from here on the workspace's guides are a git repository that is read only in the hub.
+describe("US-H12.4/AC2 the MCP tools on a read-only git source", () => {
+  // A loopback address: the hub refuses to reach it, so no test here touches the network.
+  const REPOSITORY = "https://127.0.0.1/acme/docs.git";
+  const GIT_ENV = {
+    ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
+    GIT_AUTHOR_NAME: "Docs", GIT_AUTHOR_EMAIL: "docs@example.test", GIT_COMMITTER_NAME: "Docs", GIT_COMMITTER_EMAIL: "docs@example.test",
+  };
+  const path = "from-git/page";
+  const text = guideText("From git", "The repository's words.");
+  const git = async (...args: string[]): Promise<string> =>
+    (await promisify(execFile)("git", args, { cwd: join(hub.dataDir, "w", "guides"), env: GIT_ENV })).stdout.trim();
+  let version = "";
+  let head = "";
+  let turnedOn: { statusCode: number; body: string };
+
+  beforeAll(async () => {
+    version = (await call("editor", "create_guide", { path, text })).version;
+    // The guides folder as an attach leaves it: a clone whose HEAD is the remote's branch.
+    await git("init", "-q", "-b", "main");
+    const info = join(hub.dataDir, "w", "guides", ".git", "info");
+    await mkdir(info, { recursive: true });
+    await writeFile(join(info, "exclude"), ".beepost-hub/\n");
+    await git("add", "-A");
+    await git("commit", "-q", "-m", "docs");
+    head = await git("rev-parse", "HEAD");
+    await git("update-ref", "refs/remotes/origin/main", head);
+    const { database } = hub.app.store;
+    const [ws] = await database.query<{ id: string }>("SELECT id FROM workspaces WHERE name = 'w'");
+    await database.db.insert(database.t.docsSources).values({
+      id: ws!.id, workspaceId: ws!.id, mount: "", sealId: ws!.id, state: "attached", url: REPOSITORY, branch: "main", credential: "none", head, updatedAt: new Date().toISOString(),
+    });
+    turnedOn = await hub.app.inject({ method: "PUT", url: "/api/workspaces/w/source", payload: { readOnly: true } });
+  });
+
+  it("create_guide, update_guide and delete_guide answer 409 with the repository; no file and no commit changes", async () => {
+    const attempts: [string, object][] = [
+      ["create_guide", { path: "from-git/new", text: guideText("New", "New words.") }],
+      ["update_guide", { path, version, text: guideText("From git", "The hub's words.") }],
+      ["delete_guide", { path, version }],
+    ];
+    for (const [name, args] of attempts) {
+      expect(await refused("editor", name, args), name).toMatchObject({ error: expect.stringContaining(REPOSITORY), status: 409, repository: REPOSITORY });
+    }
+    expect(turnedOn.statusCode, turnedOn.body).toBe(200);
+    expect((await refused("viewer", "read_guide", { path: "from-git/new" })).status).toBe(404);
+    expect(await onDisk(guideFile(path))).toBe(text);
+    expect(await git("rev-parse", "HEAD")).toBe(head);
+    expect(await git("status", "--porcelain", "--untracked-files=all")).toBe("");
+  });
+
+  it("guides are still read, and notebook docs, which aren't in the repository, are still edited", async () => {
+    expect(turnedOn.statusCode, turnedOn.body).toBe(200);
+    expect((await call("editor", "read_guide", { path })).version).toBe(version);
+    const file = "twins.json";
+    const saved = await call("editor", "edit_notebook_doc", { collection: "c", file, version: await versionOf(file), cell: 0, markdown: "Edited beside a read-only source." });
+    expect(await versionOf(file)).toBe(saved.version);
   });
 });

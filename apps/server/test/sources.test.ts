@@ -1,7 +1,8 @@
 // US-H7.5 — a git repo as the workspace's source, against local bare repos that git http-backend serves over HTTPS (a
 // self-signed certificate the hub is told to trust) on a hub with HUB_GIT_ALLOW_PRIVATE=1: the deploy key, the access test
 // and the attach (AC1, AC2), what API-SOURCE-GET answers and how the credential is kept (AC3), the URL, host and size
-// guards (AC4), detaching (AC5), and who may call each endpoint (AC6).
+// guards (AC4), detaching (AC5), and who may call each endpoint (AC6). US-H12.4: a source that is read only in the hub —
+// the setting (AC1), the refused guide writes (AC2) and the sources attached before it (AC6).
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -152,6 +153,9 @@ beforeAll(async () => {
   }, { "docs/02-reference.md": "# Reference (release)\n" });
   heads.plain = await repo("plain", { "index.md": "# Home\n", "guide.md": "# Guide\n" });
   heads.secret = await repo("private/secret", { "index.md": "# Secret docs\n" });
+  heads.locked = await repo("locked", {
+    "index.md": "# Home\n", "guide.md": "# Guide\n\nAs in the repository.\n", "other.md": "# Other\n", "solo/index.md": "# Solo\n", "topic/page.md": "# Page\n",
+  });
   heads.big = await repo("big", { "index.md": "# Big\n", "blob.bin": randomBytes(3 * 1024 * 1024) });
   server = gitServer(await readFile(key), await readFile(caFile));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -266,7 +270,7 @@ describe("US-H7.5/AC3 API-SOURCE-GET and the stored credential", () => {
     expect(got.json()).toEqual({
       source: {
         url, branch: "main", folder: null, credential: "token", publicKey: null, lastPullAt: expect.any(String), lastPushAt: null,
-        head: heads.secret!.main, lastError: null, warning: null, attachedAt: expect.any(String), attachedBy: expect.any(String),
+        head: heads.secret!.main, lastError: null, warning: null, attachedAt: expect.any(String), attachedBy: expect.any(String), readOnly: false,
       },
       deployKey: null,
     });
@@ -367,6 +371,139 @@ describe("US-H7.5/AC5 API-SOURCE-DELETE", () => {
     await page(admin, "detach", "after", "# After\n");
     expect(await exists(join(guides, "after.md"))).toBe(true);
     expect((await admin({ method: "DELETE", url: src("detach") })).statusCode).toBe(404);
+  });
+});
+
+/** Every file of the workspace's guides folder but git's own, with its text. */
+async function contents(ws: string): Promise<Record<string, string>> {
+  const dir = join(hub.dataDir, ws, "guides");
+  const files = (await filesUnder(dir)).filter((f) => !f.startsWith(".git/"));
+  return Object.fromEntries(await Promise.all(files.map(async (f) => [f, await readFile(join(dir, f), "utf8")] as const)));
+}
+
+describe("US-H12.4/AC1 read only in the hub: the setting", () => {
+  const sourceOf = async (ws: string) => (await admin({ method: "GET", url: src(ws) })).json().source;
+
+  it("API-SOURCE-SET stores it when attaching and later, and API-SOURCE-GET answers it", async () => {
+    await workspace(admin, "setting");
+    const attached = await admin({ method: "PUT", url: src("setting"), payload: { url: remote("plain"), credential: "none", readOnly: true } });
+    expect(attached.statusCode, attached.body).toBe(200);
+    expect(attached.json()).toMatchObject({ url: remote("plain"), readOnly: true });
+    expect(await sourceOf("setting")).toMatchObject({ url: remote("plain"), readOnly: true });
+    for (const readOnly of [false, true]) {
+      const set = await admin({ method: "PUT", url: src("setting"), payload: { readOnly } });
+      expect(set.statusCode, set.body).toBe(200);
+      expect(set.json()).toMatchObject({ url: remote("plain"), head: heads.plain!.main, readOnly });
+      expect(await sourceOf("setting")).toMatchObject({ url: remote("plain"), head: heads.plain!.main, readOnly });
+    }
+  });
+
+  it("only true or false is taken, only owners change it, and a workspace with no repository has nothing to set", async () => {
+    await workspace(admin, "setting-off");
+    const attached = await admin({ method: "PUT", url: src("setting-off"), payload: { url: remote("plain"), credential: "none" } });
+    expect(attached.statusCode, attached.body).toBe(200);
+    expect((await admin({ method: "PUT", url: src("setting-off"), payload: { readOnly: "yes" } })).statusCode).toBe(400);
+    expect(await sourceOf("setting-off")).toMatchObject({ readOnly: false });
+    expect((await as("editor")({ method: "PUT", url: src("w"), payload: { readOnly: true } })).statusCode).toBe(403);
+    await workspace(admin, "setting-none");
+    expect((await admin({ method: "PUT", url: src("setting-none"), payload: { readOnly: true } })).statusCode).toBe(400);
+    expect(await sourceOf("setting-none")).toBeNull();
+  });
+});
+
+describe("US-H12.4/AC2 a read-only source refuses every guide write", () => {
+  it("API-GUIDE-SAVE, -CREATE, -MOVE, -DELETE and -ASSET-UPLOAD answer 409 with the repository; no file and no commit changes", async () => {
+    await workspace(admin, "locked");
+    const url = remote("locked");
+    const attached = await admin({ method: "PUT", url: src("locked"), payload: { url, credential: "none", readOnly: true } });
+    expect(attached.statusCode, attached.body).toBe(200);
+    const guides = "/api/workspaces/locked/guides";
+    const read = await admin({ method: "GET", url: `${guides}/guide` });
+    expect(read.statusCode, read.body).toBe(200);
+    const ifMatch = { "if-match": String(read.headers.etag) };
+    const before = await contents("locked");
+    expect(before["guide.md"]).toBe("# Guide\n\nAs in the repository.\n");
+
+    // Each one is a valid request: on an editable source it would be done.
+    const writes: [string, InjectOptions][] = [
+      ["API-GUIDE-SAVE", { method: "PUT", url: `${guides}/guide`, headers: { ...MD, ...ifMatch }, payload: "# Guide\n\nFrom the hub.\n" }],
+      ["API-GUIDE-SAVE", { method: "PUT", url: `${guides}/fresh`, headers: { ...MD, "if-none-match": "*" }, payload: "# Fresh\n" }],
+      ["API-GUIDE-CREATE", { method: "POST", url: guides, payload: { kind: "page", parent: "", title: "New page" } }],
+      ["API-GUIDE-CREATE", { method: "POST", url: guides, payload: { kind: "folder", parent: "", title: "New folder" } }],
+      ["API-GUIDE-MOVE", { method: "POST", url: `${guides}/move`, payload: { from: "other", to: "moved" } }],
+      ["API-GUIDE-MOVE", { method: "POST", url: `${guides}/move`, payload: { from: "topic", to: "subject", kind: "folder" } }],
+      ["API-GUIDE-DELETE", { method: "DELETE", url: `${guides}/guide`, headers: ifMatch }],
+      ["API-GUIDE-DELETE", { method: "DELETE", url: `${guides}/solo?kind=folder` }],
+      ["API-GUIDE-ASSET-UPLOAD", {
+        method: "POST", url: "/api/workspaces/locked/guide-assets?page=guide&name=shot.png", headers: { "content-type": "image/png" }, payload: Buffer.from([137, 80, 78, 71]),
+      }],
+    ];
+    for (const [id, req] of writes) {
+      const what = `${id} ${req.method} ${String(req.url)}`;
+      const res = await admin(req);
+      expect(res.statusCode, `${what} ${res.body}`).toBe(409);
+      expect(res.headers["x-api-id"], what).toBe(id);
+      expect(res.json(), what).toMatchObject({ error: expect.stringContaining(url), repository: url });
+    }
+
+    expect(await contents("locked")).toEqual(before);
+    const dir = join(hub.dataDir, "locked", "guides");
+    expect((await git(["rev-parse", "HEAD"], dir)).trim()).toBe(heads.locked!.main);
+    expect(await git(["status", "--porcelain", "--untracked-files=all"], dir)).toBe("");
+    expect((await git(["--git-dir", join(repos, "locked.git"), "rev-parse", "main"])).trim()).toBe(heads.locked!.main);
+    const items = (await admin({ method: "GET", url: "/api/trash" })).json().items as { workspace: string }[];
+    expect(items.filter((i) => i.workspace === "locked")).toEqual([]);
+  });
+
+  it("attaching read-only still moves the workspace's own pages to the trash; restoring one into the repository answers 409", async () => {
+    await workspace(admin, "locked-held");
+    await page(admin, "locked-held", "old", "# Old\n");
+    const url = remote("plain");
+    const attached = await admin({ method: "PUT", url: src("locked-held"), payload: { url, credential: "none", confirm: true, readOnly: true } });
+    expect(attached.statusCode, attached.body).toBe(200);
+    expect(titles(await tree(admin, "locked-held"))).not.toContain("Old");
+    const trashed = async () => ((await admin({ method: "GET", url: "/api/trash" })).json().items as { id: string; workspace: string; name: string }[])
+      .filter((i) => i.workspace === "locked-held");
+    const items = await trashed();
+    expect(items).toEqual([expect.objectContaining({ kind: "guide", name: "old" })]);
+    const before = await contents("locked-held");
+    const restored = await admin({ method: "POST", url: `/api/trash/${items[0]!.id}/restore`, payload: {} });
+    expect(restored.statusCode, restored.body).toBe(409);
+    expect(restored.json()).toMatchObject({ repository: url });
+    expect(await contents("locked-held")).toEqual(before);
+    expect(await trashed()).toEqual(items);
+  });
+});
+
+// Last of US-H12.4 in this file: it drops the column, and with it the setting of the workspaces above.
+describe("US-H12.4/AC6 sources attached before the setting", () => {
+  it("a source attached without it is editable, and stays so when its table gets the column by migration", async () => {
+    await workspace(admin, "before");
+    const attached = await admin({ method: "PUT", url: src("before"), payload: { url: remote("plain"), credential: "none" } });
+    expect(attached.statusCode, attached.body).toBe(200);
+    const source = async () => (await admin({ method: "GET", url: src("before") })).json().source;
+    expect(await source()).toMatchObject({ url: remote("plain"), readOnly: false });
+
+    // The table as an earlier hub left it, then this hub's start-up migration.
+    const { database } = hub.app.store;
+    await database.exec("ALTER TABLE docs_sources DROP COLUMN read_only");
+    await database.migrate();
+    expect(await source()).toMatchObject({ url: remote("plain"), readOnly: false });
+    const read = await admin({ method: "GET", url: "/api/workspaces/before/guides/guide" });
+    const saved = await admin({
+      method: "PUT", url: "/api/workspaces/before/guides/guide", headers: { ...MD, "if-match": String(read.headers.etag) }, payload: "# Guide\n\nFrom the hub.\n",
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json().git).toMatchObject({ commit: expect.stringMatching(/^[0-9a-f]{40}$/), pushed: true });
+  });
+
+  it("H14.1 a read-only source of the old table is still read only once it is carried over", async () => {
+    await workspace(admin, "carried");
+    const { database } = hub.app.store;
+    await database.exec(`INSERT INTO git_sources (workspace_id, state, url, branch, credential, updated_at, read_only)
+      SELECT id, 'attached', '${remote("plain")}', 'main', 'none', '2026-01-02T03:04:05.000Z', 1 FROM workspaces WHERE name = 'carried'`);
+    await database.migrate();
+    expect((await admin({ method: "GET", url: src("carried") })).json().source).toMatchObject({ url: remote("plain"), readOnly: true });
   });
 });
 

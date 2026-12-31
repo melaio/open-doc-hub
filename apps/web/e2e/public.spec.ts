@@ -1,6 +1,7 @@
 // US-H5.4/AC7 end to end: SCR-PUBLIC-DOCS for a signed-out visitor (the page, its title in the HTML head, Sign in, no
 // Manage, no Run, no private page in the tree) and the same page for a signed-in member. Skipped on a hub with
 // HUB_PUBLIC_DOCS off.
+// US-H12.2/AC7: the text the hub puts in the page's HTML gives way to the web UI, with no error in the console.
 import { expect, request, test, type Page } from "@playwright/test";
 import { ADMIN, HUB_ORIGIN } from "./env";
 
@@ -82,4 +83,30 @@ test("AC7: a signed-in member opening a public URL sees the same page", async ({
   await expect(page.getByRole("link", { name: "Manage" })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Guides" }).getByRole("link", { name: "Internal plan" })).toHaveCount(0);
   await endpointWithoutRun(page);
+});
+
+test("US-H12.2/AC7: the web UI replaces the text of the page's HTML, with no error in the console", async ({ page }) => {
+  test.skip(!publicOn, "this hub runs with HUB_PUBLIC_DOCS off");
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    // The browser itself logs the 401 that API-AUTH-ME and API-HUB-CONFIG answer a signed-out visitor, on any page.
+    const signedOut = m.text().includes("401") && /\/api\/(auth\/me|hub\/config)$/.test(m.location().url);
+    if (m.type() === "error" && !signedOut) errors.push(m.text());
+  });
+  for (const [path, title, text] of [
+    ["start/quick", "Quickstart", "Start here with the API."],
+    ["api/billing/GET/invoices", "List invoices", undefined],
+  ] as const) {
+    const served = await (await page.request.get(`/${SITE}/${path}`)).text();
+    expect(served.slice(served.indexOf('id="root"'))).toMatch(new RegExp(`<h1[^>]*>${title}</h1>`));
+
+    await page.goto(`/${SITE}/${path}`);
+    await expect(page.getByRole("navigation", { name: "Docs" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: title })).toHaveCount(1);
+    if (text) await expect(page.getByText(text)).toHaveCount(1);
+    // Only the web UI's own screen is left in #root.
+    await expect(page.locator("#root h1")).toHaveCount(1);
+  }
+  expect(errors).toEqual([]);
 });

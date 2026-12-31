@@ -3,6 +3,7 @@
 // nearest ancestor's, else members. Rows live in doc_audiences keyed by (workspace, kind, path): a guide page is its
 // path, a guide folder its path and `/`; an API is its collection's id (so a collection rename keeps them), a tag folder
 // `<id>/tags/<folder path>` and an endpoint `<id>/ops/<METHOD /path>`. Guide and OpenAPI files on disk never change.
+// US-H12.3: all of a workspace's guides have one too, the ancestor of every page and folder: its key is ALL_GUIDES.
 import { and, eq, inArray, isNull, notLike } from "drizzle-orm";
 import type { RefNode } from "@beepost-hub/openapi";
 import type { Database, Statement, Tables } from "../db";
@@ -23,9 +24,17 @@ export type Target =
   | { type: "api"; api: string }
   | { type: "tag" | "endpoint"; api: string; path: string };
 
+/** US-H12.3: what an audience is set on, all of the workspace's guides included (nothing else hangs on those: no comment, no slug). */
+export type AudienceTarget = Target | { type: "guides" };
+/** US-H12.3: the key of all guides, last on every guide's path. A page's path is never empty, so none has it. */
+const ALL_GUIDES = "";
+
 export interface Setting { audience: Audience; groups: { id: string; name: string }[] }
-/** API-AUDIENCE-GET (AC2): the target's own setting, its effective one and the target that one comes from (null: default). */
-export interface AudienceView { target: Target; own: Setting | null; effective: Setting; from: Target | null }
+/**
+ * API-AUDIENCE-GET (AC2): the target's own setting, its effective one and the target that one comes from (null: default).
+ * pages: for all guides only, how many pages take their audience (US-H12.3/AC5).
+ */
+export interface AudienceView { target: AudienceTarget; own: Setting | null; effective: Setting; from: AudienceTarget | null; pages?: number }
 /** AC5: the API sidebar's marks: the API's effective audience, then the tag folders and endpoints not read by members. */
 export interface RefMarks { api: Audience; tags: Record<string, Audience>; ops: Record<string, Audience> }
 
@@ -46,7 +55,7 @@ interface Located {
   /** The target's key, then its ancestors' from the nearest. */
   keys: string[];
   opKey?: string;
-  targetOf(key: string): Target;
+  targetOf(key: string): AudienceTarget;
 }
 
 const now = () => new Date().toISOString();
@@ -91,6 +100,16 @@ export function targetOf(input: unknown): Target {
   return { type: "api", api: col };
 }
 
+/** US-H12.3/AC1: the target of an audience request: `guides` ("all") alone, or one of targetOf's; 400 otherwise. */
+export function audienceTargetOf(input: unknown): AudienceTarget {
+  const o = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  if (o.guides === undefined) return targetOf(o);
+  if (o.guides !== "all" || ["page", "folder", "api", "tag", "endpoint"].some((k) => o[k] !== undefined)) {
+    throw new HubError(400, "guides is \"all\", and the only target");
+  }
+  return { type: "guides" };
+}
+
 /** The API, tag folder or endpoint whose key is `key`, in API `api` (collection `colId`). */
 export function refTarget(api: string, colId: string, key: string): Target {
   const tags = `${colId}/tags/`;
@@ -107,15 +126,15 @@ function noPage(target: Target): string {
   return `no ${target.type === "tag" ? "tag folder" : "endpoint"} ${target.path} in API ${target.api}`;
 }
 
-/** A guide page's or folder's key, then its folders' from the nearest: page a/b/c → a/b/c, a/b/, a/. */
+/** A guide page's or folder's key, then its folders' from the nearest and all guides': page a/b/c → a/b/c, a/b/, a/, "". */
 function guideKeys(type: "page" | "folder", path: string): string[] {
   const parts = path.split("/");
   const out = type === "page" ? [path] : [];
   for (let i = parts.length - (type === "page" ? 1 : 0); i >= 1; i--) out.push(`${parts.slice(0, i).join("/")}/`);
-  return out;
+  return [...out, ALL_GUIDES];
 }
 
-const guideTarget = (key: string): Target => (key.endsWith("/") ? { type: "folder", path: key.slice(0, -1) } : { type: "page", path: key });
+const guideTarget = (key: string): AudienceTarget => (key === ALL_GUIDES ? { type: "guides" } : key.endsWith("/") ? { type: "folder", path: key.slice(0, -1) } : { type: "page", path: key });
 
 export function hasFolder(nodes: GuideNode[], path: string): boolean {
   return nodes.some((n) => n.kind === "group" && (n.path === path || (path.startsWith(`${n.path}/`) && hasFolder(n.children, path))));
@@ -152,7 +171,7 @@ export class AudienceStore {
   private get t() { return this.database.t; }
 
   /** AC2, AC3 (API-AUDIENCE-GET): one query over the target and its ancestors. */
-  async get(ws: unknown, target: Target): Promise<AudienceView> {
+  async get(ws: unknown, target: AudienceTarget): Promise<AudienceView> {
     const at = await this.locate(ws, target);
     const rows = await this.rows(at.wsId, at.kind, at.keys);
     const by = new Map(rows.map((r) => [r.path, r]));
@@ -166,8 +185,9 @@ export class AudienceStore {
     return {
       target,
       own: own ? setting(own) : null,
-      effective: nearest ? setting(by.get(nearest)!) : { audience: "members", groups: [] },
-      from: nearest ? at.targetOf(nearest) : null,
+      effective: nearest !== undefined ? setting(by.get(nearest)!) : { audience: "members", groups: [] },
+      from: nearest !== undefined ? at.targetOf(nearest) : null,
+      ...(target.type === "guides" ? { pages: await this.followers(ws, at.wsId) } : {}),
     };
   }
 
@@ -175,7 +195,7 @@ export class AudienceStore {
    * AC1 (API-AUDIENCE-SET): stores members, groups (at least one known group id) or public; inherit clears the target's
    * own setting. Public while HUB_PUBLIC_DOCS is off answers 409. The caller's role is the route's to check.
    */
-  async set(ws: unknown, target: Target, body: Record<string, unknown>, opts: { publicDocs: boolean; user: string }): Promise<AudienceView> {
+  async set(ws: unknown, target: AudienceTarget, body: Record<string, unknown>, opts: { publicDocs: boolean; user: string }): Promise<AudienceView> {
     const audience = body.audience;
     if (audience !== "inherit" && !(AUDIENCES as readonly unknown[]).includes(audience)) {
       throw new HubError(400, "audience is members, groups, public or inherit");
@@ -435,7 +455,7 @@ export class AudienceStore {
       const shown = page !== undefined && sees(sight, own.get(page) ?? setting);
       return shown || children.length ? [{ ...group, ...(shown ? { page } : {}), children }] : [];
     });
-    return walk(tree);
+    return walk(tree, own.get(ALL_GUIDES));
   }
 
   /** US-H5.3/AC1, AC3: the 404 of a missing page when `sight` doesn't read guide page `path` (an existing one). */
@@ -464,11 +484,19 @@ export class AudienceStore {
         walk(n.children, a);
       }
     };
-    walk(tree, "members");
+    walk(tree, own.get(ALL_GUIDES) ?? "members");
     return out;
   }
 
   // Helpers
+
+  /** US-H12.3/AC5: how many pages take the audience of all guides: those with no setting of their own or of a folder. */
+  private async followers(ws: unknown, wsId: string): Promise<number> {
+    const da = this.t.docAudiences;
+    const rows = await this.db.select({ path: da.path }).from(da).where(and(eq(da.workspaceId, wsId), eq(da.kind, "guide")));
+    const own = new Set(rows.map((r) => r.path));
+    return pagesOf(await this.guides.tree(ws)).filter((p) => guideKeys("page", p.path).every((k) => k === ALL_GUIDES || !own.has(k))).length;
+  }
 
   /**
    * US-H6.1: the key `target`'s setting has, for the comment threads on it (storage/comments.ts); 404 when it is missing.
@@ -591,9 +619,10 @@ export class AudienceStore {
   }
 
   /** The target's keys, checked to exist (404 like any missing page). */
-  private async locate(wsIn: unknown, target: Target): Promise<Located> {
+  private async locate(wsIn: unknown, target: AudienceTarget): Promise<Located> {
     const ws = checkName("workspace", wsIn);
     const wsId = await this.workspaceId(ws);
+    if (target.type === "guides") return { wsId, kind: "guide", keys: [ALL_GUIDES], targetOf: guideTarget };
     if (target.type === "page" || target.type === "folder") {
       if (target.type === "page") await this.guides.get(ws, target.path);
       else if (!hasFolder(await this.guides.tree(ws), target.path)) throw new HubError(404, `no guide folder ${target.path}`);

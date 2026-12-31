@@ -397,6 +397,8 @@ const ACCOUNT_ROUTES: AccountRoute[] = [
   { id: "API-PUBLIC-ROBOTS", anonymous: 200, member: 200, admin: 200, token: 200, req: () => ({ method: "GET", url: "/robots.txt" }) },
   { id: "API-PUBLIC-SITEMAPS", anonymous: 404, member: 404, admin: 404, token: 404, req: () => ({ method: "GET", url: "/sitemap.xml" }) },
   { id: "API-PUBLIC-SITEMAP", anonymous: 404, member: 404, admin: 404, token: 404, req: () => ({ method: "GET", url: "/api/public/w/sitemap.xml" }) },
+  // US-H12.5/AC1: a site's domain is an org admin's to set, not a workspace owner's (domains.test.ts).
+  { id: "API-SITE-DOMAIN-SET", anonymous: 401, member: 403, admin: 200, token: 403, req: () => ({ method: "PUT", url: "/api/workspaces/w/site/domain", payload: { domain: "docs.example.com" } }) },
   // US-H7.6/AC2: public, the signature is the credential; w has no repo, so every caller gets 401 (sources-pull.test.ts).
   { id: "API-SOURCE-WEBHOOK", anonymous: 401, member: 401, admin: 401, token: 401, req: () => ({ method: "POST", url: "/api/workspaces/w/source/webhook", payload: { ref: "refs/heads/main" } }) },
   // US-H11.2/AC3: public, the signature is the credential; an unknown repository answers as a bad signature does.

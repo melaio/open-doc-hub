@@ -4,7 +4,10 @@
 // time. AC1: one commit per API-GUIDE-SAVE, -ASSET-UPLOAD, -MOVE, -DELETE; AC2: the rebase after a non-fast-forward; AC3:
 // a conflict's 409 and its resolution; AC4: a remote that is down (the git server answers 503); AC5: no hub state in a
 // commit; AC6: no git command on a workspace with no repo (runGit is wrapped to record its calls).
+// US-H12.4 — the same source turned read only in the hub: refused while commits wait to be pushed (AC5), and what still
+// works once it is on (AC4).
 import { execFile, spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
@@ -188,7 +191,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   base = `https://127.0.0.1:${(server.address() as AddressInfo).port}`;
   // No schedule: every pull here is the test's own.
-  hub = await startHub(undefined, { git: { allowPrivate: true, caFile, pullInterval: 0 } });
+  hub = await startHub(undefined, { publicDocs: true, git: { allowPrivate: true, caFile, pullInterval: 0 } });
   for (const ws of ["w", "plain"]) {
     const res = await admin({ method: "POST", url: "/api/workspaces", payload: { name: ws } });
     expect(res.statusCode, res.body).toBe(201);
@@ -403,5 +406,87 @@ describe("US-H7.7/AC6 a workspace with no repo", () => {
     expect(await exists(join(dir, "notes-2.md"))).toBe(false);
     expect(await exists(join(dir, ".git"))).toBe(false);
     expect(gitCalls).toEqual([]);
+  });
+});
+
+/** API-SOURCE-SET on the attached source: read only in the hub, or not. */
+const setReadOnly = (readOnly: boolean) => admin({ method: "PUT", url: "/api/workspaces/w/source", payload: { readOnly } });
+
+describe("US-H12.4/AC5 turning read-only on with commits that aren't pushed", () => {
+  it("answers 409 with how many and changes nothing; once they are pushed it turns on and saves are refused", async () => {
+    for (const line of ["Waiting one.", "Waiting two."]) {
+      const g = await read("index");
+      down = true;
+      const res = await save("index", `${g.text}\n${line}\n`, g.etag).finally(() => {
+        down = false;
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json().git).toMatchObject({ pushed: false });
+    }
+    const waiting = await hubHead();
+    const refused = await setReadOnly(true);
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json()).toMatchObject({ error: expect.stringMatching(/\b2 commits\b/), unpushed: 2 });
+    expect(await source()).toMatchObject({ readOnly: false });
+    expect(await hubHead()).toBe(waiting);
+
+    // Still editable: the next save pushes all of them.
+    const g = await read("index");
+    const next = await save("index", `${g.text}\nPushed.\n`, g.etag);
+    expect(next.statusCode, next.body).toBe(200);
+    expect(next.json().git).toMatchObject({ pushed: true });
+    const on = await setReadOnly(true);
+    expect(on.statusCode, on.body).toBe(200);
+    expect(await source()).toMatchObject({ readOnly: true });
+
+    const head = await hubHead();
+    const h = await read("index");
+    const late = await save("index", `${h.text}\nToo late.\n`, h.etag);
+    expect(late.statusCode, late.body).toBe(409);
+    expect(late.json()).toMatchObject({ repository: `${base}/docs.git` });
+    expect(await read("index")).toEqual(h);
+    expect(await hubHead()).toBe(head);
+    expect(await remoteHead()).toBe(head);
+  });
+});
+
+describe("US-H12.4/AC4 what still works on a read-only source", () => {
+  it("pulls, the webhook, audiences, slugs and comments work as before, and make no commit", async () => {
+    const on = await setReadOnly(true);
+    expect(on.statusCode, on.body).toBe(200);
+
+    // API-SOURCE-PULL
+    const first = await laptopPush({ "docs/index.md": "# Docs\n\nPulled by hand.\n" });
+    const pulled = await admin({ method: "POST", url: "/api/workspaces/w/source/pull" });
+    expect(pulled.statusCode, pulled.body).toBe(200);
+    expect(pulled.json()).toMatchObject({ result: "updated", head: first, changed: ["index"], source: { readOnly: true } });
+    expect((await read("index")).text).toBe("# Docs\n\nPulled by hand.\n");
+
+    // API-SOURCE-WEBHOOK
+    const second = await laptopPush({ "docs/index.md": "# Docs\n\nPulled by the webhook.\n" });
+    const { path, secret } = (await admin({ method: "GET", url: "/api/workspaces/w/source/webhook" })).json() as { path: string; secret: string };
+    const body = JSON.stringify({ ref: "refs/heads/main" });
+    const signature = `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+    const hooked = await hub.raw({
+      method: "POST", url: path, headers: { "content-type": "application/json", "x-github-event": "push", "x-hub-signature-256": signature }, payload: body,
+    });
+    expect(hooked.statusCode, hooked.body).toBe(202);
+    expect(hooked.json()).toEqual({ queued: true });
+    await vi.waitFor(async () => expect((await source()).head).toBe(second), { timeout: 15_000, interval: 100 });
+    expect((await read("index")).text).toBe("# Docs\n\nPulled by the webhook.\n");
+
+    // API-AUDIENCE-SET, API-PAGE-SLUG-SET and API-COMMENT-CREATE
+    const shared = await admin({ method: "PUT", url: "/api/workspaces/w/audience", payload: { page: "guide", audience: "public" } });
+    expect(shared.statusCode, shared.body).toBe(200);
+    const slug = await admin({ method: "PUT", url: "/api/workspaces/w/slug", payload: { page: "guide", slug: "the-guide" } });
+    expect(slug.statusCode, slug.body).toBe(200);
+    const view = await admin({ method: "GET", url: "/api/workspaces/w/audience?page=guide" });
+    expect(view.json()).toMatchObject({ slug: { slug: "the-guide", own: true } });
+    const comment = await ed({ method: "POST", url: "/api/workspaces/w/comments", payload: { target: { kind: "guide", path: "guide" }, text: "Please fix this in the repository." } });
+    expect(comment.statusCode, comment.body).toBe(201);
+
+    expect(await hubHead()).toBe(second);
+    expect(await remoteHead()).toBe(second);
+    expect(await git(["status", "--porcelain", "--untracked-files=all"], guides())).toBe("");
   });
 });
