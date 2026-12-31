@@ -6,7 +6,7 @@
 // US-H6.6: the notebook's doc cells, read-only, below it: comments are on them or on the whole notebook, in
 // SCR-COMMENT-PANEL (which makes its own calls); the sidebar counts open threads.
 // Calls: API-WORKSPACE-LIST, API-HUB-CONFIG, API-NOTEBOOK-LIST, API-NOTEBOOK-GET, API-NOTEBOOK-EXPORT,
-// API-NOTEBOOK-SAVE, API-SECRET-LIST, API-RUN-START, API-COMMENT-COUNTS.
+// API-NOTEBOOK-SAVE, API-NOTEBOOK-IMPORT (a new environment), API-SECRET-LIST, API-RUN-START, API-COMMENT-COUNTS.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
 import { editBeepostData, fileOfItem, itemIdOf, type KV, type NotebookFile } from "@beepost-hub/format";
@@ -23,6 +23,7 @@ import { Screen } from "../Screen";
 import { atLeast, messageOf, useLoad, useWorkspace } from "../util";
 import { Alerts } from "./melaio/host/Alerts";
 import { useKeyBridge } from "./melaio/lib/hotkeys";
+import { NewEnv } from "./NewEnv";
 import { toolUrl } from "./url";
 import { Toasts } from "./melaio/host/Toasts";
 import { FlowPage } from "./melaio/screens/beequest/Flow";
@@ -111,6 +112,14 @@ export function BeepostTool() {
     useBee.getState().load().catch((e: unknown) => useApp.getState().fail(e));
   }
 
+  /** A new environment becomes the one in use and opens, ready for its variables. */
+  function envCreated(next: string) {
+    notebooks.reload();
+    pickEnv(next);
+    useBee.getState().load().catch((e: unknown) => useApp.getState().fail(e));
+    navigate(toolUrl(ws, col, next));
+  }
+
   // US-H6.6: the last notebook stays in `shown` until the next one comes; its docs and comments don't.
   const page = shown?.file === file ? shown : undefined;
   const docs = useMemo(() => (page?.notebook.cells ?? []).map((c) => (c.kind === "markdown" ? c.text ?? "" : undefined)), [page]);
@@ -119,10 +128,9 @@ export function BeepostTool() {
   useThreadScroll(ws, target, docsBox, page);
   const counts = useCommentCounts(ws, { kind: "notebook", collection: col });
 
-  const key = shown ? `${shown.file}@${shown.version}` : "";
   return (
     <Screen id="SCR-BEEPOST-TOOL">
-      <PortalShell ws={ws} tab="api" role={role} side={<Side ws={ws} col={col} list={list} counts={counts} error={notebooks.error} />}>
+      <PortalShell ws={ws} tab="api" role={role} side={<Side ws={ws} col={col} list={list} counts={counts} error={notebooks.error} onNewEnv={canSetupEnv ? envCreated : undefined} />}>
         <article className="doc bp">
           <div className="bp-bar">
             <div className="eyebrow">Beepost · {col}</div>
@@ -154,7 +162,7 @@ export function BeepostTool() {
             </div>
           )}
           {file && !item && shown && shown.kind !== "env" && <p className="loading">Loading…</p>}
-          {shown?.kind === "env" && <EnvView key={key} ws={ws} col={col} nb={shown} canEdit={canSetupEnv} need={envRole} onSaved={saved} />}
+          {shown?.kind === "env" && <EnvView key={`${ws}/${col}/${shown.file}`} ws={ws} col={col} nb={shown} canEdit={canSetupEnv} need={envRole} onSaved={saved} />}
           {docs.some((d) => d?.trim()) && (
             <details className="bp-docs" ref={docsBox} open>
               <summary>Docs</summary>
@@ -168,20 +176,23 @@ export function BeepostTool() {
   );
 }
 
-function Side({ ws, col, list, counts, error }: { ws: string; col: string; list: api.NotebookListed[]; counts: Record<string, number>; error?: string }) {
+/** onNewEnv: given when the user may set environments up; called with the new one's file. */
+function Side({ ws, col, list, counts, error, onNewEnv }: { ws: string; col: string; list: api.NotebookListed[]; counts: Record<string, number>; error?: string; onNewEnv?: (file: string) => void }) {
   return (
     <nav className="tree bp-side" aria-label="Notebooks">
       <Link to={`/w/${api.enc(ws)}/c/${api.enc(col)}/api`} className="muted small">← API Reference</Link>
       {error && <p className="error small" role="alert">{error}</p>}
       {(["request", "flow", "env"] as const).map((kind) => {
         const items = list.filter((n) => n.kind === kind);
-        if (!items.length) return null;
+        const adds = kind === "env" && onNewEnv;
+        if (!items.length && !adds) return null;
         return (
           <section key={kind}>
             <h4>{KIND_LABEL[kind]}</h4>
             <ul>
               {items.map((n) => <li key={n.file}><NavLink to={toolUrl(ws, col, n.file)} end>{n.name}<CommentCount count={counts[n.file]} /></NavLink></li>)}
             </ul>
+            {adds && <NewEnv key={`${ws}/${col}`} ws={ws} cols={[col]} onCreated={(_col, f) => adds(f)} />}
           </section>
         );
       })}
@@ -253,7 +264,10 @@ function EnvView({ ws, col, nb, canEdit, need, onSaved }: { ws: string; col: str
   const [newName, setNewName] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const secrets = useLoad(() => api.listSecrets(ws, col, nb.file), [ws, col, nb.file, nb.version]);
+  // Read again after each save, not only when the version changes: a new value for a variable that is already secret
+  // goes to the hub's store and leaves the file, so its version, as it was.
+  const secrets = useLoad(() => api.listSecrets(ws, col, nb.file), [ws, col, nb.file, nb.notebook]);
+  useEffect(() => setDraft(saved), [saved]);
   const profiles = draft.profiles ?? [];
   const current = at ? profiles.find((p) => p.id === at) : undefined;
   const vars = current ? current.vars : draft.vars;

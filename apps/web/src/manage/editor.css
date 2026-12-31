@@ -1,0 +1,25 @@
+/* The block editor of SCR-MANAGE-CONTENT: the names Melaio's editor styles (docs-editor.css) use, as the hub's, and the
+   frame around them. On :root, since the editor's menus open on the body. */
+:root {
+  --u: 1px; --rk: 1;
+  --bg: var(--bg-main); --bg-panel: var(--bg-subtle); --bg-raised: var(--bg-main); --bg-input: var(--bg-main); --bg-selected: var(--brand-soft);
+  --fg-strong: var(--fg); --fg-muted: var(--fg-2); --fg-subtle: var(--fg-3);
+  --radius: 8px; --radius-7: 7px; --radius-8: 8px; --radius-9: 9px; --radius-10: 10px; --radius-12: 12px;
+  --fs-xs: 11.5px; --fs-sm: 12.5px;
+}
+.write-pane { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-main); }
+/* Under the top bar while the page scrolls. */
+.write-tools { position: sticky; top: 56px; z-index: 12; display: flex; align-items: center; gap: 2px; flex-wrap: wrap; padding: 6px 12px; border-bottom: 1px solid var(--border); border-radius: var(--radius-md) var(--radius-md) 0 0; background: var(--bg-main); }
+.write-tools > i { width: 1px; height: 18px; margin: 0 6px; background: var(--border); }
+.write-tools button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: var(--fg-2); font: 600 12px var(--font-ui); cursor: pointer; }
+.write-tools button:hover { background: var(--bg-hover); color: var(--fg); }
+.write-tools button.on, .write-tools .write-insert { background: var(--brand-soft); color: var(--brand); }
+.write-tools button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.write-tools .write-insert { margin-left: 4px; padding: 0 9px; }
+.write-tools select { height: 28px; padding: 0 28px 0 8px; font-size: 12.5px; box-shadow: none; }
+.write-link { position: relative; display: inline-flex; }
+.write-link input { position: absolute; top: calc(100% + 6px); left: 0; z-index: 1; width: 320px; box-shadow: var(--shadow-md); }
+/* The margin on the left holds the block handle. */
+.write-pane .docpage { overflow: visible; border-radius: 0 0 var(--radius-md) var(--radius-md); padding: 24px 40px 64px 60px; --reading-font-size: 15px; }
+.write-pane .editor img { max-width: 100%; border-radius: 6px; }
+.gm-search { height: 30px; }

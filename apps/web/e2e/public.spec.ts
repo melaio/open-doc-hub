@@ -62,7 +62,7 @@ test("AC7: a signed-out visitor reads a public page with Sign in, without Manage
   await expect(page).toHaveTitle(/Quickstart/);
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Manage" })).toHaveCount(0);
-  const nav = page.getByRole("navigation", { name: "Public docs" });
+  const nav = page.getByRole("navigation", { name: "Guides" });
   await expect(nav.getByRole("link", { name: "Quickstart" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Internal plan" })).toHaveCount(0);
 
@@ -80,6 +80,6 @@ test("AC7: a signed-in member opening a public URL sees the same page", async ({
   await expect(page.getByRole("heading", { name: "Quickstart" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Your workspaces" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Manage" })).toHaveCount(0);
-  await expect(page.getByRole("navigation", { name: "Public docs" }).getByRole("link", { name: "Internal plan" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Guides" }).getByRole("link", { name: "Internal plan" })).toHaveCount(0);
   await endpointWithoutRun(page);
 });

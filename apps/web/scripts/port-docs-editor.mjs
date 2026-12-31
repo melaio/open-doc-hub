@@ -1,0 +1,91 @@
+// Copies the block editor of Melaio's Docs space (ProseMirror over Markdown files) into src/beepost/melaio, for the editor
+// of SCR-MANAGE-CONTENT (US-H7.2). The copies are not edited by hand: what the hub needs otherwise is in PATCHES, and the
+// modules it replaces (the AI edit, the reader's renderer) are the hub's own files next to them. The styles are
+// the rules of Melaio's docs.css, editor.css and ui.css that the editor uses.
+// Usage, from apps/web: node scripts/port-docs-editor.mjs ../../../melaio-one/frontend/src
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+
+const OUT = "src/beepost/melaio";
+const FILES = [
+  ...["fold", "skin", "slug"].map((f) => `lib/docs/${f}.ts`),
+  ...["blocks", "bubble", "commands", "diagraminline", "document", "fold", "format", "frozen", "handle", "highlight", "keymap",
+    "mermaidpatch", "paste", "schema", "slash", "tablegrips", "taskitem", "views", "wrap"].map((f) => `lib/docs/editor/${f}.ts`),
+];
+
+/** [file, text, its replacement]: each text must be there once, so a change in Melaio is noticed here. */
+const PATCHES = [
+  // The blocks readers of the hub don't get yet (H16) or won't (tabs and columns): shown when a file has them, never offered.
+  ["lib/docs/editor/commands.ts", "export const BLOCK_ITEMS: BlockItem[] = [", "const ALL_ITEMS: BlockItem[] = ["],
+  ["lib/docs/editor/commands.ts", "/** Items matching what was typed after \"/\". */", `/** Not offered in the hub: its pages don't draw them. */
+const NOT_DRAWN = new Set(['callout', 'info', 'warning', 'danger', 'tip', 'toggle', 'tabs', 'columns']);
+export const BLOCK_ITEMS: BlockItem[] = ALL_ITEMS.filter((it) => !NOT_DRAWN.has(it.id));
+
+/** Items matching what was typed after "/". */`],
+  // [label](api:GET /path) is a link in the hub, though its address has a space.
+  ["lib/docs/editor/document.ts", "const alignOf = (tok:", `tokenizer.inline.ruler.before('link', 'api_link', (state, silent) => {
+  const m = /^\\[([^\\]\\n]+)\\]\\(<?(api:[A-Za-z]+)\\s+(\\/[^\\s)>]*)>?\\)/.exec(state.src.slice(state.pos, state.posMax));
+  if (!m) return false;
+  if (!silent) {
+    const { pos, posMax } = state;
+    state.push('link_open', 'a', 1).attrs = [['href', \`\${m[2]} \${m[3]}\`]];
+    state.pos = pos + 1;
+    state.posMax = pos + 1 + m[1].length;
+    state.md.inline.tokenize(state);
+    state.push('link_close', 'a', -1);
+    state.pos = pos;
+    state.posMax = posMax;
+  }
+  state.pos += m[0].length;
+  return true;
+});
+
+const alignOf = (tok:`],
+  // @types/markdown-it 14.2 gives an attribute as text or a number.
+  ["lib/docs/editor/document.ts", "{ attrGet(name: string): string | null }", "{ attrGet(name: string): string | number | null }"],
+  ["lib/docs/editor/document.ts", "exec(tok.attrGet('style') ?? '')", "exec(String(tok.attrGet('style') ?? ''))"],
+  ["lib/docs/editor/keymap.ts", "\\]\\(([^()\\s]+)\\))$/,", "\\]\\(((?:api:[A-Za-z]+ +)?[^()\\s]+)\\))$/,"],
+  // The frontmatter panel changes the text outside the editor.
+  ["lib/docs/editor/document.ts", "/** Blocks that moved:", `/** The document's blocks as they stand are the file's: after a change from outside the editor was put in it. */
+export function adoptOrder(doc: PMNode, sources: SourceMap): void {
+  savedOrder.set(sources, knownOrder(doc, sources));
+}
+
+/** Blocks that moved:`],
+];
+
+const from = process.argv[2];
+if (!from) {
+  console.error("usage: node scripts/port-docs-editor.mjs <melaio-one/frontend/src>");
+  process.exit(1);
+}
+
+for (const file of FILES) {
+  let text = await readFile(join(from, file), "utf8");
+  for (const [of, was, now] of PATCHES) {
+    if (of !== file) continue;
+    if (text.split(was).length !== 2) throw new Error(`${file} changed in Melaio: expected once: ${was}`);
+    text = text.replace(was, () => now);
+  }
+  const out = join(OUT, file);
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, `// Copied from Melaio by scripts/port-docs-editor.mjs: do not edit by hand.\n${text}`);
+}
+
+const STYLES = [
+  ["styles/docs.css", /^(:root\[data-theme="dark"\] )?\.docpage(?! \.(doc-|md-fold|md-figure|md-img|md-heading|markdown \.md-(fold|figure|img|heading|image)|mermaid-block--(grown|moving)))/],
+  ["styles/editor.css", /^(\.dx-(?!ai)|body\.dx-|\.docpage (?!.*\.dx-ai))/],
+  ["styles/ui.css", /^(\.nav-menu(?!.*(loc-pick |find-pick|menu-tiles|swatch))|\.group-menu|\.menu-group)/],
+];
+const css = [];
+for (const [file, wanted] of STYLES) {
+  const text = (await readFile(join(from, file), "utf8"))
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/@[^{};]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, ""); // no at-rule is needed
+  css.push(`/* ---- ${file} ---- */`);
+  for (const [, selector, body] of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (wanted.test(selector.trim())) css.push(`${selector.trim().replace(/\s+/g, " ")} { ${body.trim().replace(/\s+/g, " ")} }`);
+  }
+}
+await writeFile(join(OUT, "styles/docs-editor.css"), `/* Generated by scripts/port-docs-editor.mjs: do not edit by hand. */\n${css.join("\n")}\n`);
+console.log(`wrote ${FILES.length} files and styles/docs-editor.css`);

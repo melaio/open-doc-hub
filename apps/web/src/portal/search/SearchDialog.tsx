@@ -3,7 +3,8 @@
 // prefixes, a workspace picker, ↑/↓/↵/⌘↵, ←/→ between scopes, a preview, recent searches (localStorage only) and a "Did you mean" hint.
 // The dialog renders into document.body: the portal's top bar has a backdrop-filter, which would otherwise become the
 // containing block of the fixed overlay and clip it to the bar.
-// Calls: API-SEARCH-QUERY, API-WORKSPACE-LIST.
+// SCR-PUBLIC-DOCS opens the same dialog on its site: its own search and links, and no workspace picker.
+// Calls: API-SEARCH-QUERY, API-WORKSPACE-LIST; on a public site API-PUBLIC-SEARCH instead.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams } from "react-router-dom";
@@ -46,7 +47,10 @@ const typing = (target: EventTarget | null): boolean => {
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
 };
 
-export function DocSearch({ ws: fixed }: { ws?: string }) {
+/** A public site for the dialog: how it searches, and where its quick links lead (api: only with a public API). */
+export interface SearchSite { search(q: string, scope: SearchScope): Promise<SearchAnswer>; guides: string; api?: string }
+
+export function DocSearch({ ws: fixed, site }: { ws?: string; site?: SearchSite }) {
   const params = useParams<{ ws?: string }>();
   const ws = fixed ?? params.ws;
   const navigate = useNavigate();
@@ -100,6 +104,7 @@ export function DocSearch({ ws: fixed }: { ws?: string }) {
   useEffect(() => {
     if (!open) return;
     field.current?.focus();
+    if (site) return;
     let live = true;
     listWorkspaces().then((found) => { if (live) setSpaces(found); }, () => undefined);
     return () => { live = false; };
@@ -118,7 +123,7 @@ export function DocSearch({ ws: fixed }: { ws?: string }) {
     }
     setLoading(true);
     const timer = window.setTimeout(() => {
-      searchDocs(text, { scope, ws: where || undefined }).then(
+      (site ? site.search(text, scope) : searchDocs(text, { scope, ws: where || undefined })).then(
         (found) => {
           if (run !== seq.current) return;
           setAnswer(docsOnly(found));
@@ -158,9 +163,10 @@ export function DocSearch({ ws: fixed }: { ws?: string }) {
 
   const text = query.trim();
   const current = hits[active];
-  const quick = ws ? [
-    { label: "Guides", to: `/w/${enc(ws)}/guides`, icon: <FileTextIcon /> },
-    { label: "API Reference", to: `/w/${enc(ws)}/api`, icon: <CodeIcon /> },
+  const to: { guides: string; api?: string } | undefined = site ?? (ws ? { guides: `/w/${enc(ws)}/guides`, api: `/w/${enc(ws)}/api` } : undefined);
+  const quick = to ? [
+    { label: "Guides", to: to.guides, icon: <FileTextIcon /> },
+    ...(to.api ? [{ label: "API Reference", to: to.api, icon: <CodeIcon /> }] : []),
   ] : [];
 
   /** With no query, ↑ ↓ ↵ walk the recent searches, then the quick links. */

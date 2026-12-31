@@ -104,6 +104,8 @@ export class FakeRepo {
     };
     return new Promise((resolve, reject) => {
       const child = execFile("git", args, { cwd: o.cwd ?? this.bare, env }, (e, out) => (e ? reject(e) : resolve(out)));
+      // Most git commands never read stdin: one that exits first makes this write fail with EPIPE. The exit code decides.
+      child.stdin!.on("error", () => {});
       child.stdin!.end(o.input ?? "");
     });
   }

@@ -1,5 +1,6 @@
 // US-H4.3 — the MCP tools that write guides and notebook docs, called with API tokens on the hub's own tool list. The hub
-// runs with HUB_ENV_SETUP_ROLE=owner, so an env's doc needs an owner, as on API-NOTEBOOK-SAVE.
+// runs with HUB_ENV_SETUP_ROLE=owner, so an env's doc needs an owner, as on API-NOTEBOOK-SAVE. UC-004/AC4 (H15.2): a guide
+// folder limited to groups.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -19,14 +20,25 @@ const TWINS = JSON.stringify({
   ],
 });
 
+/** Whose token calls: a member's with their own role, or one of UC-004/AC4's two editor tokens. */
+type Caller = Role | "billing" | "owner as editor";
+
 let hub: Hub;
-const tokens = {} as Record<Role, string>;
+const tokens = {} as Record<Caller, string>;
 
 function must(res: { statusCode: number; body: string }, code: number): void {
   if (res.statusCode !== code) throw new Error(`${res.statusCode} ${res.body}`);
 }
 
-async function rpc(role: Role, method: string, params: object = {}) {
+/** Makes `caller`'s token: one with `role`, of the user `email` that addUser made. */
+async function makeToken(caller: Caller, email: string, role: Role): Promise<void> {
+  const session = await login(hub.raw, email, `${email}-password`);
+  const made = await hub.raw(withSession(session, { method: "POST", url: "/api/tokens", payload: { workspace: "w", role } }));
+  must(made, 201);
+  tokens[caller] = made.json().token;
+}
+
+async function rpc(role: Caller, method: string, params: object = {}) {
   const res = await hub.raw(bearer(tokens[role], {
     method: "POST", url: "/mcp", headers: { accept: "application/json, text/event-stream" }, payload: { jsonrpc: "2.0", id: 1, method, params },
   }));
@@ -35,14 +47,14 @@ async function rpc(role: Role, method: string, params: object = {}) {
 }
 
 /** The tool's JSON answer; fails on a tool error. */
-async function call(role: Role, name: string, args: object = {}) {
+async function call(role: Caller, name: string, args: object = {}) {
   const result = await rpc(role, "tools/call", { name, arguments: args });
   expect(result.isError, JSON.stringify(result)).toBeFalsy();
   return JSON.parse(result.content[0].text);
 }
 
 /** The tool error's `{ error, status, … }`; fails when the call succeeds. */
-async function refused(role: Role, name: string, args: object = {}) {
+async function refused(role: Caller, name: string, args: object = {}) {
   const result = await rpc(role, "tools/call", { name, arguments: args });
   expect(result.isError, JSON.stringify(result)).toBe(true);
   return JSON.parse(result.content[0].text);
@@ -70,11 +82,8 @@ beforeAll(async () => {
   must(await importBytes(hub.app, "env/dropped.json", fixture("env/staging.json")), 201);
   must(await importBytes(hub.app, "twins.json", TWINS), 201);
   for (const role of ROLES) {
-    const user = await addUser(hub, `${role}@hub.test`, role);
-    const session = await login(hub.raw, user.email, user.password);
-    const made = await hub.raw(withSession(session, { method: "POST", url: "/api/tokens", payload: { workspace: "w", role } }));
-    must(made, 201);
-    tokens[role] = made.json().token;
+    const { email } = await addUser(hub, `${role}@hub.test`, role);
+    await makeToken(role, email, role);
   }
 });
 afterAll(() => hub.close());
@@ -235,6 +244,36 @@ describe("US-H4.3/AC4 search and last editor", () => {
     expect(hits).toEqual([expect.objectContaining({ kind: "notebook", collection: "c", path: file })]);
     const { notebooks } = await call("viewer", "list_notebooks", { collection: "c" });
     expect(notebooks.find((n: { file: string }) => n.file === file).updatedBy).toMatchObject(by);
+  });
+});
+
+describe("UC-004/AC4 a guide folder limited to groups", () => {
+  it("an editor token of a user outside the group, an owner's too, creates and updates nothing there and is told who may", async () => {
+    const path = "services/billing/invoices";
+    const text = guideText("Invoices", "First words.");
+    const other = guideText("Invoices", "Not allowed.");
+    const { version } = await call("owner", "create_guide", { path, text });
+    const group = await hub.app.inject({ method: "POST", url: "/api/groups", payload: { name: "Billing team" } });
+    must(group, 201);
+    const { email } = await addUser(hub, "billing@hub.test", "editor");
+    must(await hub.app.inject({ method: "PUT", url: `/api/groups/${group.json().id}/members/${email}` }), 200);
+    must(await hub.app.inject({ method: "PUT", url: "/api/workspaces/w/guide-editors?folder=services/billing", payload: { groups: [group.json().id] } }), 200);
+    await makeToken("billing", email, "editor");
+    await makeToken("owner as editor", "owner@hub.test", "editor");
+
+    const forbidden = { error: "only Billing team and owners edit services/billing", status: 403 };
+    for (const caller of ["editor", "owner as editor"] as const) {
+      expect(await refused(caller, "create_guide", { path: "services/billing/new", text: other }), caller).toEqual(forbidden);
+      expect(await refused(caller, "update_guide", { path, version, text: other }), caller).toEqual(forbidden);
+      expect((await refused("viewer", "read_guide", { path: "services/billing/new" })).status).toBe(404);
+      expect(await onDisk(guideFile(path))).toBe(text);
+    }
+
+    // The group's editor token and an owner's owner token write there; anyone's editor token writes elsewhere.
+    const saved = await call("billing", "update_guide", { path, version, text: guideText("Invoices", "By the team.") });
+    await call("billing", "create_guide", { path: "services/billing/new", text });
+    await call("owner", "update_guide", { path, version: saved.version, text });
+    await call("editor", "create_guide", { path: "services/search/query", text });
   });
 });
 

@@ -10,7 +10,6 @@ const glyph = (body: ReactNode) => (
 );
 export const TerminalGlyph = () => glyph(<><rect x="3" y="3" width="18" height="18" rx="2" /><path d="m7 11 2-2-2-2" /><path d="M11 13h4" /></>);
 export const CodeGlyph = () => glyph(<><path d="m16 18 6-6-6-6" /><path d="m8 6-6 6 6 6" /></>);
-export const DiagramGlyph = () => glyph(<><rect x="3" y="3" width="7" height="5" rx="1" /><rect x="14" y="16" width="7" height="5" rx="1" /><path d="M6.5 8v4.5a2 2 0 0 0 2 2H14" /><path d="m12 12.5 2 2-2 2" /></>);
 
 export function CopyButton({ text, what }: { text: string; what: string }) {
   const [state, setState] = useState<"ok" | "failed">();

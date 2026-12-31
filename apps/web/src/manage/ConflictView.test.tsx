@@ -3,11 +3,12 @@
 // app's routes against a mocked hub). AC4: a save that was committed but not pushed says so on the page.
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { EditorView } from "@codemirror/view";
+import type { EditorView } from "prosemirror-view";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { ConflictView } from "./ConflictView";
+import { editorViews } from "./MarkdownEditor";
 
 const G = "/api/workspaces/w/guides";
 const BASE = "# Install\n\nLine one.\n";
@@ -52,15 +53,17 @@ async function hub(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
 
 const open = () => render(<MemoryRouter initialEntries={["/w/w/manage/content/install"]}><App /></MemoryRouter>);
 async function editor(): Promise<EditorView> {
-  const content = await screen.findByRole("textbox", { name: "Guide Markdown" });
-  return EditorView.findFromDOM(content.closest<HTMLElement>(".cm-editor")!)!;
+  await waitFor(() => expect(document.querySelector(".editor__doc")).not.toBeNull());
+  return editorViews.get(document.querySelector(".editor__doc")!)!;
 }
+/** What the editor shows, as text. */
+const shownText = async () => (await editor()).state.doc.textContent;
+/** Types a paragraph in the empty line at the end. */
 async function type(text: string): Promise<void> {
   const view = await editor();
-  act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: view.state.toText(text) } }));
+  act(() => view.dispatch(view.state.tr.insertText(text, view.state.doc.content.size - 1)));
 }
 
-beforeAll(() => import("./MarkdownEditor")); // the lazy bundle, so the first test doesn't wait for it
 beforeEach(() => {
   puts = [];
   answers = [];
@@ -112,12 +115,12 @@ describe("US-H7.7 SCR-MANAGE-CONTENT on a workspace with a git repo", () => {
   it("AC3: a save the repository refused shows both versions in the editor; the resolved text saves on the repository's version", async () => {
     answers = [reply(409, { error: "install was changed in the repository on the same lines: nothing was pushed", conflict: CONFLICT })];
     open();
-    await type("Mine.\n");
+    await type("Mine.");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     const view = within(await screen.findByRole("region", { name: "Conflict" }));
     expect(view.getByLabelText("Repository's version").textContent).toBe(REMOTE);
     expect(view.getByLabelText("Your version").textContent).toBe(MINE);
-    expect((await editor()).state.sliceDoc()).toBe(MINE);
+    expect(await shownText()).toBe("InstallLine one.Mine.");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     fireEvent.change(view.getByLabelText("Resolved text"), { target: { value: RESOLVED } });
     await userEvent.click(view.getByRole("button", { name: "Save resolved" }));
@@ -125,16 +128,16 @@ describe("US-H7.7 SCR-MANAGE-CONTENT on a workspace with a git repo", () => {
     expect(puts.map((p) => p.ifMatch)).toEqual(['"v1"', '"v-remote"']);
     expect(puts[1]!.body).toBe(RESOLVED);
     expect(await screen.findByText("Saved.")).toBeInTheDocument();
-    await waitFor(async () => expect((await editor()).state.sliceDoc()).toBe(RESOLVED));
+    await waitFor(async () => expect(await shownText()).toBe("InstallLine one, the laptop's.Mine."));
   });
 
   it("AC3: Discard mine shows the repository's version and saves nothing", async () => {
     answers = [reply(409, { error: "conflict", conflict: CONFLICT })];
     open();
-    await type("Mine.\n");
+    await type("Mine.");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await userEvent.click(await screen.findByRole("button", { name: "Discard mine" }));
-    await waitFor(async () => expect((await editor()).state.sliceDoc()).toBe(REMOTE));
+    await waitFor(async () => expect(await shownText()).toBe("InstallLine one, the laptop's."));
     expect(screen.queryByRole("region", { name: "Conflict" })).toBeNull();
     expect(puts).toHaveLength(1);
   });

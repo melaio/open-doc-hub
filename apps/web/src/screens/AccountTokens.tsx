@@ -4,7 +4,7 @@
 // an AI tool, the one kind a group reader can make; a new token comes with the MCP address and a setup to copy.
 import { useState, type FormEvent } from "react";
 import * as api from "../api";
-import { CopyIcon } from "../Icon";
+import { CopyIcon, KeyIcon } from "../Icon";
 import { Layout } from "../Layout";
 import { Screen } from "../Screen";
 import { ago, atLeast, messageOf, useLoad } from "../util";
@@ -80,11 +80,11 @@ export function AccountTokens() {
         </div>
         {shown && <p className="error" role="alert">{shown}</p>}
         {created && (
-          <div className="card" role="status">
+          <div className="card token-reveal" role="status">
             <p><b>Your new token {created.name}.</b> Copy it now: it will not be shown again.</p>
-            <p><code>{created.token}</code></p>
             <p>To connect an AI tool over MCP, use the address <code>{address}</code> with this token, or copy the setup into the tool's MCP config file. The setup contains the token.</p>
-            <div className="actions">
+            <div className="code-row">
+              <code>{created.token}</code>
               <button type="button" className="btn small" aria-label="Copy token" onClick={() => void copy("token")}>
                 <CopyIcon />{copied === "token" ? "Copied" : "Copy"}
               </button>
@@ -95,38 +95,47 @@ export function AccountTokens() {
             </div>
           </div>
         )}
-        <form className="inline" onSubmit={create}>
-          <input aria-label="Token name" placeholder="name, e.g. ci" value={name} onChange={(e) => setName(e.target.value)} />
-          <select aria-label="Workspace" value={workspace} onChange={(e) => setWorkspace(e.target.value)}>
-            <option value="">Pick a workspace…</option>
-            {mine.map((w) => <option key={w.name} value={w.name}>{`${w.name} (${w.role})`}</option>)}
-          </select>
-          <select aria-label="Role" value={picked} onChange={(e) => setRole(e.target.value as api.Access)} disabled={!workspace}>
-            {roles.map((r) => <option key={r} value={r}>{kindOf(r)}</option>)}
-          </select>
-          <button className="btn primary" disabled={!workspace}>Create token</button>
+        <form className="toolbar" onSubmit={create}>
+          <div className="inline" style={{ flex: 1 }}>
+            <input aria-label="Token name" placeholder="name, e.g. ci" value={name} onChange={(e) => setName(e.target.value)} />
+            <select aria-label="Workspace" value={workspace} onChange={(e) => setWorkspace(e.target.value)}>
+              <option value="">Pick a workspace…</option>
+              {mine.map((w) => <option key={w.name} value={w.name}>{`${w.name} (${w.role})`}</option>)}
+            </select>
+            <select aria-label="Role" value={picked} onChange={(e) => setRole(e.target.value as api.Access)} disabled={!workspace}>
+              {roles.map((r) => <option key={r} value={r}>{kindOf(r)}</option>)}
+            </select>
+            <button className="btn primary" disabled={!workspace}>Create token</button>
+          </div>
         </form>
-        {tokens.data?.length === 0 && <p className="muted">No API tokens yet.</p>}
+        {tokens.data?.length === 0 && (
+          <div className="empty-state">
+            <KeyIcon className="icon empty-icon" />
+            <p className="muted">No API tokens yet.</p>
+          </div>
+        )}
         {!!tokens.data?.length && (
-          <table aria-label="API tokens">
-            <thead>
-              <tr><th>Name</th><th>Workspace</th><th>Role</th><th>Created</th><th>Last used</th><th /></tr>
-            </thead>
-            <tbody>
-              {tokens.data.map((t) => (
-                <tr key={t.id}>
-                  <td>{t.name}</td>
-                  <td>{t.workspace}</td>
-                  <td><span className={`pill role-${t.role}`}>{kindOf(t.role)}</span></td>
-                  <td>{new Date(t.createdAt).toLocaleDateString()}</td>
-                  <td>{t.lastUsedAt ? ago(t.lastUsedAt) : "never"}</td>
-                  <td className="actions">
-                    <button type="button" className="btn small danger" aria-label={`Revoke ${t.name}`} onClick={() => revoke(t)}>Revoke</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-wrap">
+            <table aria-label="API tokens">
+              <thead>
+                <tr><th>Name</th><th>Workspace</th><th>Role</th><th>Created</th><th>Last used</th><th /></tr>
+              </thead>
+              <tbody>
+                {tokens.data.map((t) => (
+                  <tr key={t.id}>
+                    <td><b>{t.name}</b></td>
+                    <td>{t.workspace}</td>
+                    <td><span className={`pill role-${t.role}`}>{kindOf(t.role)}</span></td>
+                    <td className="muted">{new Date(t.createdAt).toLocaleDateString()}</td>
+                    <td className="muted">{t.lastUsedAt ? ago(t.lastUsedAt) : "never"}</td>
+                    <td className="actions">
+                      <button type="button" className="btn small danger" aria-label={`Revoke ${t.name}`} onClick={() => revoke(t)}>Revoke</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Layout>
     </Screen>

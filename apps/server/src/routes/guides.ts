@@ -3,8 +3,10 @@
 import type { FastifyPluginAsync } from "fastify";
 import { principalOf, sightOf } from "../auth/hook";
 import type { Publish } from "../auth/publish";
+import type { Principal } from "../auth/service";
 import { DEFAULT_ASSET_MAX_MB } from "../config";
 import { pagesUnder, type AudienceStore } from "../storage/audience";
+import type { FolderEditors } from "../storage/editors";
 import { HubError } from "../storage/errors";
 import type { SearchService } from "../search";
 import { assetFolderOf, guidePath, pagesOf, type GuideStore, type MoveSettings } from "../storage/guides";
@@ -31,7 +33,7 @@ const movedPath = (path: string, from: string, to: string, kind: "page" | "folde
 export interface GuideTrashDeps { guides: GuideStore; search: SearchService; audiences: AudienceStore; slugs?: SlugStore }
 
 /** assetMaxBytes: HUB_ASSET_MAX_MB, the largest file API-GUIDE-ASSET-UPLOAD takes (US-H7.4/AC5). */
-type Options = GuideTrashDeps & { publish: Publish; assetMaxBytes?: number };
+type Options = GuideTrashDeps & { publish: Publish; editors: FolderEditors; assetMaxBytes?: number };
 
 /** A page's own slug, then its own audience; when the audience stays, so does the slug. */
 const settingsIn = ({ audiences, slugs }: GuideTrashDeps, ws: string): MoveSettings => async (from, to) => {
@@ -45,7 +47,7 @@ const settingsIn = ({ audiences, slugs }: GuideTrashDeps, ws: string): MoveSetti
 };
 
 /** US-H4.6/AC1: a guide to the trash, for API-GUIDE-DELETE and the delete_guide tool; the trash item's id. */
-export async function trashGuide(deps: GuideTrashDeps, ws: string, path: string, opts: { ifMatch?: string; user?: string }): Promise<string> {
+export async function trashGuide(deps: GuideTrashDeps, ws: string, path: string, opts: { ifMatch?: string; user?: string; who?: Principal }): Promise<string> {
   const { guides, search, slugs } = deps;
   // US-H5.5/AC3: a sibling's public URL may change when this page's is free: its old one redirects.
   const urls = await slugs?.guideUrls(ws);
@@ -57,16 +59,16 @@ export async function trashGuide(deps: GuideTrashDeps, ws: string, path: string,
 }
 
 /** US-H4.6/AC3: a trashed guide back at its path, or at `to`, for API-TRASH-RESTORE. */
-export async function restoreGuide(deps: GuideTrashDeps, e: TrashEntry, to?: unknown): Promise<TrashEntry> {
+export async function restoreGuide(deps: GuideTrashDeps, e: TrashEntry, who: Principal, to?: unknown): Promise<TrashEntry> {
   const { guides, search, slugs } = deps;
   const urls = await slugs?.guideUrls(e.workspace);
-  const path = await guides.restore(e.workspace, { id: e.id, path: e.name }, to, settingsIn(deps, e.workspace));
+  const path = await guides.restore(e.workspace, { id: e.id, path: e.name }, to, who, settingsIn(deps, e.workspace));
   if (slugs && urls) await slugs.recordGuides(e.workspace, urls);
   await search.guide(e.workspace, path).catch(() => undefined);
   return { ...e, name: path, path };
 }
 
-export const guideRoutes: FastifyPluginAsync<Options> = async (app, { guides, search, audiences, publish, slugs, assetMaxBytes = DEFAULT_ASSET_MAX_MB * 1024 * 1024 }) => {
+export const guideRoutes: FastifyPluginAsync<Options> = async (app, { guides, search, audiences, publish, editors, slugs, assetMaxBytes = DEFAULT_ASSET_MAX_MB * 1024 * 1024 }) => {
   // A guide's body is its Markdown text, frontmatter included, written as it is sent.
   app.removeContentTypeParser("text/plain");
   app.addContentTypeParser(["text/markdown", "text/plain"], { parseAs: "string" }, (_req, body, done) => done(null, body));
@@ -78,10 +80,11 @@ export const guideRoutes: FastifyPluginAsync<Options> = async (app, { guides, se
 
   // API-GUIDE-TREE — the workspace's guides as nested groups and pages (AC1); audiences: the effective audience of each
   // folder and page that isn't members, by path, for the tree's marks (US-H5.2/AC5). US-H5.3/AC2: a group reader gets
-  // the pages shared with them and the folders on their path, and the marks of those only.
+  // the pages shared with them and the folders on their path, and the marks of those only. UC-004: editable: false on what
+  // a folder's editors close to an editor.
   app.get<{ Params: At }>(base, { config: { apiId: "API-GUIDE-TREE" } }, async (req) => {
     const tree = await audiences.visibleGuides(req.params.ws, await guides.tree(req.params.ws), sightOf(req));
-    return { tree, audiences: await audiences.guideMarks(req.params.ws, tree) };
+    return { tree: await editors.mark(principalOf(req), req.params.ws, tree), audiences: await audiences.guideMarks(req.params.ws, tree) };
   });
 
   // API-GUIDE-GET — the page, its version (ETag) and its last editor. US-H5.3/AC3: a page hidden from a group reader
@@ -94,12 +97,13 @@ export const guideRoutes: FastifyPluginAsync<Options> = async (app, { guides, se
 
   // API-GUIDE-SAVE — If-Match: the version the edit was made on (409 when it changed); If-None-Match: * creates it.
   // US-H7.7: on a workspace with a git repo it is a commit and a push, answered as `git` (AC1, AC4); a conflict with the
-  // remote answers 409 with `conflict: { path, remote, mine, version }` (AC3).
+  // remote answers 409 with `conflict: { path, remote, mine, version }` (AC3). UC-004: 403 when the folder's editors leave
+  // the caller out; API-GUIDE-CREATE too.
   app.put<{ Params: AtPath }>(`${base}/*`, { config: { apiId: "API-GUIDE-SAVE" } }, async (req, reply) => {
     const g = await guides.save(req.params.ws, req.params["*"], textOf(req.body), {
       ifMatch: first(req.headers["if-match"]),
       ifNoneMatch: first(req.headers["if-none-match"]),
-      user: principalOf(req).user.id,
+      who: principalOf(req),
     });
     // US-H2.5/AC8: the saved sections are searchable at once; a save never fails because the index did.
     await search.guide(req.params.ws, g.path).catch(() => undefined);
@@ -109,7 +113,7 @@ export const guideRoutes: FastifyPluginAsync<Options> = async (app, { guides, se
   // API-GUIDE-CREATE — { kind: page | folder, parent, title }: a new page, or a new folder with its index.md, named by ODF
   // (US-H7.2/AC4); answers the page that was written
   app.post<{ Params: At; Body: Record<string, unknown> | undefined }>(base, { config: { apiId: "API-GUIDE-CREATE" } }, async (req, reply) => {
-    const g = await guides.create(req.params.ws, req.body ?? {}, principalOf(req).user.id);
+    const g = await guides.create(req.params.ws, req.body ?? {}, principalOf(req));
     await search.guide(req.params.ws, g.path).catch(() => undefined);
     return reply.code(201).header("etag", etag(g.version)).send(g);
   });
@@ -140,23 +144,24 @@ export const guideRoutes: FastifyPluginAsync<Options> = async (app, { guides, se
 
   // API-GUIDE-DELETE — to the trash, restorable for HUB_TRASH_DAYS; If-Match: the version to delete, 409 when it changed
   // (US-H4.6/AC1). US-H7.2/AC5: an empty folder too (?kind=folder when a page has its name), without If-Match: its own
-  // page goes to the trash, 409 when it holds anything else.
+  // page goes to the trash, 409 when it holds anything else. UC-004: 403 when the folder's editors leave the caller out.
   app.delete<{ Params: AtPath; Querystring: { kind?: string } }>(`${base}/*`, { config: { apiId: "API-GUIDE-DELETE" } }, async (req, reply) => {
     const deps = { guides, search, audiences, slugs };
     const { ws, "*": path } = req.params;
-    const user = principalOf(req).user.id;
+    const who = principalOf(req);
     if ((await guides.kindOf(ws, path, kindIn(req.query.kind))) === "folder") {
-      const page = await guides.emptyFolder(ws, path);
-      if (page) await trashGuide(deps, ws, page.path, { ifMatch: page.version, user });
-      await guides.removeFolder(ws, path, user);
+      const page = await guides.emptyFolder(ws, path, who);
+      if (page) await trashGuide(deps, ws, page.path, { ifMatch: page.version, who });
+      await guides.removeFolder(ws, path, who);
     } else {
-      await trashGuide(deps, ws, path, { ifMatch: first(req.headers["if-match"]), user });
+      await trashGuide(deps, ws, path, { ifMatch: first(req.headers["if-match"]), who });
     }
     return reply.code(204).send();
   });
 
   // API-GUIDE-MOVE — { from, to, kind? }: renames or moves a page, or a folder and all it holds; their audiences follow
-  // (US-H5.2/AC4). A move that would change who reads it needs HUB_PUBLISH_ROLE.
+  // (US-H5.2/AC4). A move that would change who reads it needs HUB_PUBLISH_ROLE. UC-004: 403 when a folder's
+  // editors leave the caller out at either end; a folder's own editors follow it.
   app.post<{ Params: At; Body: Record<string, unknown> | undefined }>("/api/workspaces/:ws/guides/move", { config: { apiId: "API-GUIDE-MOVE" } }, async (req) => {
     const ws = req.params.ws;
     const from = guidePath(req.body?.from);
@@ -167,16 +172,17 @@ export const guideRoutes: FastifyPluginAsync<Options> = async (app, { guides, se
     }
     // US-H5.5/AC3: the public URLs before the move, so the old ones redirect to the moved pages.
     const urls = slugs ? await slugs.guideUrls(ws) : undefined;
-    const moved = await guides.move(ws, from, to, {
+    const moved = await guides.move(ws, from, to, principalOf(req), {
       kind: type,
-      user: principalOf(req).user.id,
       before: async (kind) => {
         await audiences.movedGuide(ws, from, to, kind === "folder");
         await slugs?.movedGuide(ws, from, to, kind === "folder");
+        if (kind === "folder") await editors.movedFolder(ws, from, to);
       },
       failed: async (kind) => {
         await audiences.movedGuide(ws, to, from, kind === "folder");
         await slugs?.movedGuide(ws, to, from, kind === "folder");
+        if (kind === "folder") await editors.movedFolder(ws, to, from);
       },
     });
     if (slugs && urls) await slugs.recordGuides(ws, urls, (p) => movedPath(p, from, to, moved.kind));
@@ -220,13 +226,13 @@ export const guideRoutes: FastifyPluginAsync<Options> = async (app, { guides, se
 
   // API-GUIDE-ASSET-UPLOAD — ?page=<guide path>&name=<file name>, the file as the body, an image or a PDF of at most
   // HUB_ASSET_MAX_MB (413 beyond): written next to the page where ODF names it, `assets/<name>` (AC5). Answers its path
-  // and the link to write in the page.
+  // and the link to write in the page. UC-004: 403 when the folder's editors leave the caller out.
   app.post<{ Params: At; Querystring: { page?: string; name?: string } }>(
     assets,
     { bodyLimit: assetMaxBytes, config: { apiId: "API-GUIDE-ASSET-UPLOAD" } },
     async (req, reply) => {
       if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HubError(400, "send the file as the body, as image/… or application/pdf");
-      return reply.code(201).send(await guides.addAsset(req.params.ws, req.query.page, req.query.name, req.body, principalOf(req).user.id));
+      return reply.code(201).send(await guides.addAsset(req.params.ws, req.query.page, req.query.name, req.body, principalOf(req)));
     },
   );
 

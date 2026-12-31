@@ -89,80 +89,118 @@ export function AdminUserDetail() {
             </div>
             {shown && <p className="error" role="alert">{shown}</p>}
             {blocked.length > 0 && (
-              <div role="note">
-                <p>Transfer these workspaces to another owner first:</p>
-                <ul>
-                  {blocked.map((w) => <li key={w}><Link to={`/w/${api.enc(w)}/settings`}>Transfer {w}</Link></li>)}
-                </ul>
+              <div className="banner warn" role="note">
+                <div>
+                  <p style={{ margin: "0 0 6px", fontWeight: 500 }}>Transfer these workspaces to another owner first:</p>
+                  <ul style={{ margin: 0, paddingLeft: 18 }}>
+                    {blocked.map((w) => <li key={w}><Link to={`/w/${api.enc(w)}/settings`}>Transfer {w}</Link></li>)}
+                  </ul>
+                </div>
               </div>
             )}
-            {done && <p className="ok" role="status">{done}</p>}
-            {users.data && !u && <p className="muted">No user {id}.</p>}
+            {done && <p className="ok-banner" role="status">{done}</p>}
+            {users.data && !u && (
+              <div className="empty-state">
+                <p className="muted">No user {id}.</p>
+              </div>
+            )}
             {u && (
-              <>
-                <section aria-label="Workspaces and roles">
-                  <h2>Workspaces</h2>
-                  {access.data?.workspaces.length === 0 && <p className="muted">Not a member of any workspace.</p>}
-                  {!!access.data?.workspaces.length && (
-                    <table aria-label="Workspaces">
-                      <thead>
-                        <tr><th>Workspace</th><th>Role</th></tr>
-                      </thead>
-                      <tbody>
-                        {access.data.workspaces.map((w) => (
-                          <tr key={w.name}>
-                            <td><Link to={`/w/${api.enc(w.name)}/members`}>{w.name}</Link></td>
-                            <td><span className={`pill role-${w.role}`}>{w.role}</span></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                  {access.data && <p className="muted small">{tokensLabel(access.data.tokens)}</p>}
-                </section>
-                <section aria-label="Change email">
-                  <h2>Email</h2>
-                  <form className="inline" onSubmit={saveEmail}>
-                    <input type="email" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-                    <button className="btn" disabled={!email.trim() || email.trim().toLowerCase() === u.email}>Save email</button>
-                  </form>
-                  <p className="muted small">A new email signs the user out; they sign in with the new one.</p>
-                </section>
-                <section aria-label="Access">
-                  <h2>Access</h2>
-                  <label className="inline">
-                    <input
-                      type="checkbox"
-                      checked={u.admin}
-                      onChange={(e) => {
-                        const on = e.target.checked;
-                        void act(() => api.updateUser(u.id, { admin: on }), `${u.email} ${on ? "is" : "is no longer"} an org admin`);
-                      }}
-                    /> Org admin
-                  </label>
-                  <div className="actions">
-                    <button type="button" className="btn small" onClick={resetPassword}>Reset password</button>
-                    <button
-                      type="button"
-                      className={`btn small${u.disabled ? "" : " danger"}`}
-                      onClick={() => void act(() => api.updateUser(u.id, { disabled: !u.disabled }), `${u.email} ${u.disabled ? "enabled" : "disabled"}`)}
-                    >
-                      {u.disabled ? "Enable" : "Disable"}
-                    </button>
+              <div className="section-stack">
+                <section className="section-card" aria-label="Workspaces and roles">
+                  <div className="section-card-head">
+                    <div>
+                      <h2>Workspaces</h2>
+                      <p>Workspaces this account belongs to and its role in each.</p>
+                    </div>
+                    {access.data && <span className="pill">{tokensLabel(access.data.tokens)}</span>}
+                  </div>
+                  <div className="section-card-body">
+                    {access.data?.workspaces.length === 0 && (
+                      <div className="empty-state">
+                        <p className="muted">Not a member of any workspace.</p>
+                      </div>
+                    )}
+                    {!!access.data?.workspaces.length && (
+                      <div className="table-wrap">
+                        <table aria-label="Workspaces">
+                          <thead>
+                            <tr><th>Workspace</th><th>Role</th></tr>
+                          </thead>
+                          <tbody>
+                            {access.data.workspaces.map((w) => (
+                              <tr key={w.name}>
+                                <td><Link to={`/w/${api.enc(w.name)}/members`}><b>{w.name}</b></Link></td>
+                                <td><span className={`pill role-${w.role}`}>{w.role}</span></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
                 </section>
-                <section aria-label="Offboard user">
-                  <h2>Offboard</h2>
-                  <p className="muted">
-                    Disables the account and removes its sessions, API tokens and workspace memberships in one step. Notebooks
-                    they saved keep their name.
-                  </p>
-                  <form className="inline" onSubmit={offboard}>
-                    <input aria-label="Type the email to confirm" placeholder={u.email} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-                    <button className="btn danger" disabled={confirm.trim().toLowerCase() !== u.email}>Offboard</button>
-                  </form>
+                <section className="section-card" aria-label="Change email">
+                  <div className="section-card-head">
+                    <div>
+                      <h2>Email</h2>
+                      <p>A new email signs the user out; they sign in with the new one.</p>
+                    </div>
+                  </div>
+                  <div className="section-card-body">
+                    <form className="inline" onSubmit={saveEmail}>
+                      <input type="email" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                      <button className="btn" disabled={!email.trim() || email.trim().toLowerCase() === u.email}>Save email</button>
+                    </form>
+                  </div>
                 </section>
-              </>
+                <section className="section-card" aria-label="Access">
+                  <div className="section-card-head">
+                    <div>
+                      <h2>Access</h2>
+                      <p>Manage org admin privileges, password and account status.</p>
+                    </div>
+                  </div>
+                  <div className="section-card-body">
+                    <label className="inline">
+                      <input
+                        type="checkbox"
+                        checked={u.admin}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          void act(() => api.updateUser(u.id, { admin: on }), `${u.email} ${on ? "is" : "is no longer"} an org admin`);
+                        }}
+                      /> Org admin
+                    </label>
+                    <div className="inline">
+                      <button type="button" className="btn small" onClick={resetPassword}>Reset password</button>
+                      <button
+                        type="button"
+                        className={`btn small${u.disabled ? "" : " danger"}`}
+                        onClick={() => void act(() => api.updateUser(u.id, { disabled: !u.disabled }), `${u.email} ${u.disabled ? "enabled" : "disabled"}`)}
+                      >
+                        {u.disabled ? "Enable" : "Disable"}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+                <section className="section-card danger-card" aria-label="Offboard user">
+                  <div className="section-card-head">
+                    <div>
+                      <h2>Offboard</h2>
+                      <p>
+                        Disables the account and removes its sessions, API tokens and workspace memberships in one step. Notebooks
+                        they saved keep their name.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="section-card-body">
+                    <form className="inline" onSubmit={offboard}>
+                      <input aria-label="Type the email to confirm" placeholder={u.email} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+                      <button className="btn danger" disabled={confirm.trim().toLowerCase() !== u.email}>Offboard</button>
+                    </form>
+                  </div>
+                </section>
+              </div>
             )}
           </>
         )}

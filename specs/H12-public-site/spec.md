@@ -1,7 +1,7 @@
 ---
 id: H12
 title: Public site — languages, page text for search engines, own domain
-status: draft
+status: approved
 after: [H5, H7]
 owner: duke
 ---
@@ -48,3 +48,4 @@ Goal: make a hub's public site good enough to be a product's only documentation 
 - 2026-12-30 · Which pages are translations of each other? → Assumed: those with the same path below their language folder (`en/vault/setup` and `vi/vault/setup`).
 - 2026-12-30 · Who sets a site's domain? → Assumed: org admins, since it also needs DNS and the proxy.
 - 2026-12-30 · Does the audience of all guides cover API references too? → Assumed: no, each API keeps its own audience.
+- 2026-12-30 · Approved by MACALLAN-BE-Duke

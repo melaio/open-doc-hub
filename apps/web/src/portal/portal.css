@@ -16,7 +16,9 @@
 .portal-user .who { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-2); }
 .avatar { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--brand-soft); color: var(--brand-deep); font-size: 12px; font-weight: 600; }
 .topnav { display: flex; gap: 24px; height: 44px; max-width: 1472px; margin: 0 auto; padding: 0 20px; box-sizing: border-box; }
-.topnav a { display: inline-flex; align-items: center; gap: 8px; margin-bottom: -1px; border-bottom: 1.5px solid transparent; color: var(--fg-3); font-weight: 500; transition: color 0.15s; }
+.topnav { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.topnav::-webkit-scrollbar { display: none; }
+.topnav a { display: inline-flex; flex: none; align-items: center; gap: 8px; white-space: nowrap; border-bottom: 1.5px solid transparent; color: var(--fg-3); font-weight: 500; transition: color 0.15s; }
 .topnav a svg { width: 16px; height: 16px; }
 .topnav a:hover { color: var(--fg); }
 .topnav a.on { border-bottom-color: var(--brand); color: var(--fg); font-weight: 600; }
@@ -52,6 +54,17 @@
 .doc .markdown :not(pre) > code { font-family: var(--font-mono); font-size: 0.875em; color: var(--fg); background: rgba(15, 23, 42, 0.04); padding: 2px 6px; border: 1px solid rgba(15, 23, 42, 0.06); border-radius: 6px; }
 .doc .markdown a { color: var(--fg); font-weight: 500; text-decoration: underline; text-decoration-color: var(--brand); text-decoration-thickness: 1px; text-underline-offset: 4px; }
 .doc .markdown a:hover { text-decoration-thickness: 2px; }
+/* A page's image, and SCR-IMAGE-PREVIEW, which is rendered into document.body above every sticky bar. */
+.img-zoom { display: inline-block; max-width: 100%; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; vertical-align: middle; cursor: zoom-in; }
+.img-zoom img { display: block; border-radius: inherit; }
+.img-zoom:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+:root:has(.img-view) { overflow: hidden; }
+.img-view { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 56px 24px 24px; background: rgba(15, 23, 42, 0.8); cursor: zoom-out; animation: search-fade 0.12s ease-out; }
+.img-view img { min-width: 0; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; background: var(--bg-main); }
+.img-view img.vector { width: 100%; height: 100%; }
+.img-view-close { position: absolute; top: 12px; right: 16px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.14); color: #fff; cursor: pointer; }
+.img-view-close:hover { background: rgba(255, 255, 255, 0.26); }
+.img-view-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .guide-edit { display: flex; flex-direction: column; gap: 8px; }
 .guide-edit textarea { width: 100%; min-height: 60vh; box-sizing: border-box; font: 13px/1.6 var(--font-mono); }
 .api-link { color: var(--info); }
@@ -195,7 +208,7 @@ a.ep-go:hover .ep-run-tag { background: var(--brand-deep); }
 
 /* Code boxes, drawn after Algolia's docs (Mintlify): a grey frame (gray-50, 1px gray-950/10, 16px radius, 2px inset)
    holding a header (the language or tabs, copy) over a white rounded body with the code in GitHub Light. Used by the
-   guides' fences and diagrams, the endpoint's code samples and response examples and the schema examples.
+   guides' fences, the endpoint's code samples and response examples and the schema examples.
    --cb-accent is the active tab and the copied check (Algolia's own is #3970ff). */
 .cb { --cb-accent: var(--brand); position: relative; display: flex; flex-direction: column; min-width: 0; margin: 20px 0 32px; padding: 3px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-code); color: var(--fg); }
 .cb-head { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 10px 4px 16px; color: #404146; font: 500 12px/24px var(--font-ui); }
@@ -222,15 +235,10 @@ a.ep-go:hover .ep-run-tag { background: var(--brand-deep); }
 .copy-btn:focus-visible { outline: 2px solid var(--cb-accent, var(--brand)); outline-offset: -2px; }
 .copy-btn.done { color: var(--cb-accent, var(--brand)); }
 .copy-btn svg { width: 16px; height: 16px; }
-/* Diagrams: the drawing centred in the white body; Diagram / Code as a small segmented switch. */
-.cb-switch { display: inline-flex; padding: 2px; border-radius: 8px; background: rgba(224, 225, 230, 0.6); }
-.cb-switch button { padding: 0 8px; border: 0; border-radius: 6px; background: none; color: #717377; font: 500 12px/20px var(--font-ui); cursor: pointer; }
-.cb-switch button:hover { color: #181a1e; }
-.cb-switch button.on { background: var(--bg-main); color: var(--fg); box-shadow: 0 1px 2px rgba(11, 13, 17, 0.08); }
-.cb-diagram { display: flex; justify-content: center; padding: 24px 16px; }
+/* Diagrams: only the drawing, centred on the page with no box around it. */
+.cb-diagram { display: flex; justify-content: center; min-width: 0; margin: 20px 0 32px; overflow: auto; }
 .cb-diagram svg { display: block; max-width: 100%; height: auto; }
-.cb-note { margin: 0; padding: 12px 16px 0; color: #717377; font-size: 13px; line-height: 20px; }
-.cb-diagram .cb-note { padding: 0; }
+.cb-note { margin: 0; color: #717377; font-size: 13px; line-height: 20px; }
 /* GitHub Light, the code colours of Algolia's docs (classes from code/highlight.ts). */
 .hl-k { color: #cf222e; }
 .hl-s { color: #0a3069; }
@@ -261,10 +269,10 @@ a.ep-go:hover .ep-run-tag { background: var(--brand-deep); }
 :root[data-theme="dark"] .ep-url .mb.patch { color: #fdba74; }
 :root[data-theme="dark"] .ep-url .mb.delete { color: #fca5a5; }
 :root[data-theme="dark"] .ep-param { color: #93c5fd; }
-:root[data-theme="dark"] .cb-head, :root[data-theme="dark"] .cb-tab:not(.on):not(:hover), :root[data-theme="dark"] .cb-switch button:not(.on), :root[data-theme="dark"] .cb-note { color: var(--fg-2); }
-:root[data-theme="dark"] .cb-switch button:hover, :root[data-theme="dark"] .copy-btn:not(.done):hover, :root[data-theme="dark"] .ep-host.picker:hover, :root[data-theme="dark"] .ep-host.picker:hover svg { color: var(--fg); }
+:root[data-theme="dark"] .cb-head, :root[data-theme="dark"] .cb-tab:not(.on):not(:hover), :root[data-theme="dark"] .cb-note { color: var(--fg-2); }
+:root[data-theme="dark"] .copy-btn:not(.done):hover, :root[data-theme="dark"] .ep-host.picker:hover, :root[data-theme="dark"] .ep-host.picker:hover svg { color: var(--fg); }
 :root[data-theme="dark"] .cb-title svg, :root[data-theme="dark"] .copy-btn:not(.done), :root[data-theme="dark"] .ep-host, :root[data-theme="dark"] .ep-host svg, :root[data-theme="dark"] .ep-sep { color: var(--fg-3); }
-:root[data-theme="dark"] .cb-tab:hover, :root[data-theme="dark"] .cb-switch, :root[data-theme="dark"] .tree a:not(.active):hover, :root[data-theme="dark"] .tree .grp:hover { background: var(--bg-hover); }
+:root[data-theme="dark"] .cb-tab:hover, :root[data-theme="dark"] .tree a:not(.active):hover, :root[data-theme="dark"] .tree .grp:hover { background: var(--bg-hover); }
 :root[data-theme="dark"] .tree a.active { background: var(--brand-soft); }
 :root[data-theme="dark"] .doc .markdown :not(pre) > code { border-color: var(--border); background: var(--bg-code); }
 :root[data-theme="dark"] .portal-top, :root[data-theme="dark"] .tree ul.sub, :root[data-theme="dark"] .api-list li:not(:hover), :root[data-theme="dark"] .apiref table, :root[data-theme="dark"] .ep-caret { border-color: var(--border); }
@@ -272,8 +280,8 @@ a.ep-go:hover .ep-run-tag { background: var(--brand-deep); }
 :root[data-theme="dark"] .ep-split:hover, :root[data-theme="dark"] .ep-split.open { border-color: var(--border-strong); }
 :root[data-theme="dark"] .cm-count { background: var(--warn-soft); color: var(--warn); }
 :root[data-theme="dark"] .cm-mark { mix-blend-mode: normal; }
-/* Mermaid draws in its light colours (H10, out of scope), so its box stays white. */
-:root[data-theme="dark"] .cb-diagram { background: #fff; }
+/* Mermaid draws in its light colours (H10, out of scope), so it keeps a white ground to stay readable. */
+:root[data-theme="dark"] .cb-diagram { padding: 16px; border-radius: 12px; background: #fff; }
 :root[data-theme="dark"] .search-hit mark, :root[data-theme="dark"] .preview mark { background: rgba(250, 204, 21, 0.3); }
 .apiref-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 64px; padding-top: 16px; border-top: 1px solid var(--border); }
 
@@ -332,7 +340,7 @@ a.ep-go:hover .ep-run-tag { background: var(--brand-deep); }
 .search-tabs button { margin-bottom: -1px; padding: 10px 10px 9px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--fg-2); font: inherit; font-size: 13px; cursor: pointer; }
 .search-tabs button:hover { color: var(--fg); }
 .search-tabs button.on { border-bottom-color: var(--brand); color: var(--fg); font-weight: 600; }
-.search-ws { margin-left: auto; padding: 3px 8px; font-size: 12px; }
+.search-ws { height: 28px; margin-left: auto; padding: 0 28px 0 10px; font-size: 12px; }
 
 .search-body { display: flex; flex: 1; min-height: 0; }
 .search-results { flex: 1; min-width: 0; overflow: auto; padding: 6px 8px 10px; }
@@ -430,7 +438,7 @@ body:has(.comment-panel) .ep-code { position: static; max-height: none; }
 .cm-people li { padding: 6px 8px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
 .cm-people li:hover, .cm-people li[aria-selected="true"] { background: var(--brand-soft); }
 .cm-who { display: flex; align-items: center; gap: 8px; color: var(--fg-2); }
-.cm-who select { flex: 1; min-width: 0; padding: 4px 8px; }
+.cm-who select { flex: 1; min-width: 0; height: 30px; padding: 0 28px 0 10px; }
 .cm-draft { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .cm-draft blockquote, .cm-quote { display: -webkit-box; width: 100%; margin: 0; padding: 2px 0 2px 10px; overflow: hidden; border: 0; border-left: 3px solid #facc15; background: none; color: var(--fg-2); font: 13px/1.5 var(--font-ui); text-align: left; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .cm-quote { cursor: pointer; }

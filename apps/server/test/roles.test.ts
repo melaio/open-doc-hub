@@ -102,6 +102,8 @@ beforeAll(async () => {
   // US-H2.1: a guide for API-GUIDE-GET.
   const guide = await hub.app.inject({ method: "PUT", url: "/api/workspaces/w/guides/base", headers: { ...MD_TYPE, "if-none-match": "*" }, payload: GUIDE });
   if (guide.statusCode !== 201) throw new Error(guide.body);
+  // H15.1: a folder for the API-FOLDER-EDITORS-* routes.
+  await guideAt("team/page");
   // US-H7.4: an image beside it, for API-GUIDE-ASSET.
   await writeFile(join(hub.dataDir, "w", "guides", "shot.png"), PNG);
   // US-H2.2: a collection for the API-OPENAPI-* routes.
@@ -223,6 +225,9 @@ const WORKSPACE_ROUTES: WorkspaceRoute[] = [
     id: "API-GUIDE-MOVE", min: "editor", ok: 200, before: (i) => guideAt(`mv-${i}`),
     req: (i) => ({ method: "POST", url: "/api/workspaces/w/guides/move", payload: { from: `mv-${i}`, to: `moved-${i}` } }),
   },
+  // H15.1: viewers read who edits a folder; owners set it (folder-editors.test.ts).
+  { id: "API-FOLDER-EDITORS-GET", min: "viewer", ok: 200, req: () => ({ method: "GET", url: "/api/workspaces/w/guide-editors?folder=team" }) },
+  { id: "API-FOLDER-EDITORS-SET", min: "owner", ok: 200, req: () => ({ method: "PUT", url: "/api/workspaces/w/guide-editors?folder=team", payload: { groups: [groupId] } }) },
   // US-H6.1/AC6: every member comments, and edits and deletes their own comments (others': comments.test.ts). US-H6.4: group
   // readers too (comments-access.test.ts).
   { id: "API-COMMENT-LIST", min: "reader", ok: 200, req: () => ({ method: "GET", url: "/api/workspaces/w/comments?kind=guide&path=base" }) },
@@ -364,7 +369,10 @@ const ACCOUNT_ROUTES: AccountRoute[] = [
   { id: "API-HEALTH-CHECK", anonymous: 200, member: 200, admin: 200, token: 200, req: () => ({ method: "GET", url: "/healthz" }) },
   // US-H2.4/AC5, AC6: llms.txt and the Copy page menu's settings, for any signed-in caller (markdown.test.ts)
   { id: "API-LLMS-TXT", anonymous: 401, member: 200, admin: 200, token: 200, req: () => ({ method: "GET", url: "/llms.txt" }) },
-  { id: "API-HUB-CONFIG", anonymous: 401, member: 200, admin: 200, token: 200, req: () => ({ method: "GET", url: "/api/hub/config" }) },
+  // US-H10.3: the hub's logo and favicon: anyone reads them, an org admin's session sets them (brand.test.ts)
+  { id: "API-HUBBRAND-GET", anonymous: 200, member: 200, admin: 200, token: 200, req: () => ({ method: "GET", url: "/api/hub/brand" }) },
+  { id: "API-HUBBRAND-SET", anonymous: 401, member: 403, admin: 200, token: 403, req: () => ({ method: "PUT", url: "/api/hub/brand", payload: {} }) },
+  { id: "API-HUB-CONFIG", anonymous: 200, member: 200, admin: 200, token: 200, req: () => ({ method: "GET", url: "/api/hub/config" }) },
   // US-H4.1/AC2: an API token only, never a session (mcp.test.ts)
   {
     id: "API-MCP-ENDPOINT", anonymous: 401, member: 401, admin: 401, token: 200,

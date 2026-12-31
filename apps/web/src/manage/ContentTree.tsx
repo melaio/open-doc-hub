@@ -1,5 +1,6 @@
 // The guide tree of SCR-MANAGE-CONTENT (US-H7.2/AC1, AC4): each page opens in the editor; for an editor each page and
-// folder has a ⋯ menu and is dragged onto a folder, a page (its folder) or the empty space (the top) to move it.
+// folder has a ⋯ menu and is dragged onto a folder, a page (its folder) or the empty space (the top) to move it. UC-004:
+// nothing is dragged out of or into a folder closed to the caller.
 import { useEffect, useState, type DragEvent } from "react";
 import { NavLink } from "react-router-dom";
 import { enc, filePath } from "../api";
@@ -28,7 +29,8 @@ interface TreeProps {
 interface RowProps extends TreeProps {
   over?: string;
   drag(node: GuideNode): object;
-  drop(folder: string): object;
+  /** open: false for a folder closed to the caller. */
+  drop(folder: string, open?: boolean): object;
 }
 
 /** onMove: `node` was dropped on `folder`; without it nothing is dragged. */
@@ -37,7 +39,7 @@ export function ContentTree({ tree, onMove, ...props }: TreeProps & { tree: Guid
   const [over, setOver] = useState<string>();
   const end = () => { setDragged(undefined); setOver(undefined); };
 
-  const drag = (node: GuideNode) => (onMove ? {
+  const drag = (node: GuideNode) => (onMove && node.editable !== false ? {
     draggable: true,
     onDragStart: (e: DragEvent) => {
       // Firefox drags nothing without data.
@@ -47,9 +49,9 @@ export function ContentTree({ tree, onMove, ...props }: TreeProps & { tree: Guid
     onDragEnd: end,
   } : {});
 
-  const drop = (folder: string) => {
+  const drop = (folder: string, open = true) => {
     if (!onMove || !dragged) return {};
-    const allowed = canDrop(dragged, folder);
+    const allowed = open && canDrop(dragged, folder);
     return {
       // Stopped either way: a row that refuses the drop must not pass it on to the top.
       onDragOver: (e: DragEvent) => {
@@ -81,7 +83,7 @@ function Level({ nodes, depth, ...props }: RowProps & { nodes: GuideNode[]; dept
       {nodes.map((n) => (
         <li key={`${n.kind}:${n.path}`}>
           {n.kind === "group" ? <Group {...props} group={n} depth={depth} /> : (
-            <div className="grp-row" {...props.drag(n)} {...props.drop(parentOf(n.path))}>
+            <div className="grp-row" {...props.drag(n)} {...props.drop(parentOf(n.path), n.editable !== false)}>
               <NavLink to={contentUrl(props.ws, n.path)} end style={indent(depth)}>{n.title}<AudienceMark audience={props.marks?.[n.path]} /></NavLink>
               <MoreMenu label={`More actions for ${n.title}`} items={props.menu(n)} />
             </div>
@@ -100,7 +102,7 @@ function Group({ group, depth, ...props }: RowProps & { group: GuideGroup; depth
   }, [holds]);
   return (
     <>
-      <div className={`grp-row${props.over === group.path ? " over" : ""}`} {...props.drag(group)} {...props.drop(group.path)}>
+      <div className={`grp-row${props.over === group.path ? " over" : ""}`} {...props.drag(group)} {...props.drop(group.path, group.editable !== false)}>
         {group.page !== undefined ? (
           <>
             <NavLink to={contentUrl(props.ws, group.page)} end style={indent(depth)}>{group.title}<AudienceMark audience={props.marks?.[group.path]} /></NavLink>

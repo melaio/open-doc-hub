@@ -48,7 +48,7 @@ The requests are Beepost notebooks. Beepost is the HTTP client of Melaio, a deve
 
 - Workspaces with owner, editor and viewer roles.
 - An audience for each folder, API or page: members, chosen groups, or everyone.
-- Your logo, site name and brand colour, in light and dark themes.
+- Your logo, favicon, site name and brand colour, in light and dark themes: one logo and favicon for the hub, and each workspace's own.
 - Built-in search that needs no external service, plus `sitemap.xml` and `llms.txt`.
 
 **Work together**

@@ -18,6 +18,7 @@ import {
   assetPath, docsRoot, folderPage, headingsOf, humanize, newFolderPath, newPagePath, OdfError, parseFrontmatter, readFolder, relativeLink,
   resolveLink, setFrontmatter, slugify, type Tree, type TreeNode,
 } from "@beepost-hub/odf";
+import type { Principal } from "../auth/service";
 import type { Database } from "../db";
 import { HubError } from "./errors";
 import { exists, Locks, readIfExists, versionOf, writeAtomic } from "./files";
@@ -34,10 +35,13 @@ const MAX_SLUG = 56;
 /** US-H4.6: a trashed guide's file in its folder of the trash, beside an EDITORS file with its last editor. */
 const TRASHED_GUIDE = "guide.md";
 
-/** slug: ODF's (US-H7.3), unique in its folder; a public URL may have its own instead (./slugs). */
-export interface GuidePage { kind: "page"; path: string; title: string; slug: string; order?: number }
+/**
+ * slug: ODF's (US-H7.3), unique in its folder; a public URL may have its own instead (./slugs). editable: false where a
+ * folder's editors leave the caller out (UC-004, ./editors).
+ */
+export interface GuidePage { kind: "page"; path: string; title: string; slug: string; order?: number; editable?: false }
 /** page: the path of the folder's own page (its index.md or README.md), which is not among its children. */
-export interface GuideGroup { kind: "group"; path: string; title: string; slug: string; order?: number; page?: string; children: GuideNode[] }
+export interface GuideGroup { kind: "group"; path: string; title: string; slug: string; order?: number; page?: string; editable?: false; children: GuideNode[] }
 export type GuideNode = GuidePage | GuideGroup;
 /**
  * US-H7.3/AC5 (API-GUIDE-LINKS): where a link leads: a guide page, at one of its heading anchors, or an operation, whose
@@ -104,7 +108,7 @@ const PAGE = /\.md$/i;
 const pathOf = (file: string): string => file.replace(PAGE, "");
 const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 /** The folder a path is in; "" is the top. */
-const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+export const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const isMissing = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === "ENOENT";
 /** A folder ODF refuses to read (its odf.json) answers 422 with the reason. */
 const asHub = (e: unknown): unknown => (e instanceof OdfError ? new HubError(422, e.message) : e);
@@ -281,6 +285,9 @@ export class GuideStore {
    */
   gitWork: <T>(ws: string, task: () => Promise<T>, change?: (out: T) => GitChange | undefined) => Promise<T> = (_ws, task) => task();
 
+  /** UC-004: refuses (403) a write of page or folder `path` by someone its editors leave out; app.ts sets it to ./editors' check. */
+  checkEdit: (who: Principal, ws: string, path: string, kind?: "page" | "folder") => Promise<void> = async () => undefined;
+
   constructor(readonly database: Database, readonly dataDir: string, readonly maxBytes: number) {}
 
   private get db() { return this.database.db; }
@@ -407,7 +414,7 @@ export class GuideStore {
    * US-H7.4/AC5 (API-GUIDE-ASSET-UPLOAD): a pasted or dropped file, written next to page `page` where ODF's assetPath names
    * it (`assets/<name>`, `-2` and so on when the name is taken). Answers its path and the link to write in the page.
    */
-  async addAsset(ws: unknown, page: unknown, name: unknown, bytes: Buffer, user?: string): Promise<{ path: string; link: string; git?: GitResult }> {
+  async addAsset(ws: unknown, page: unknown, name: unknown, bytes: Buffer, who: Principal): Promise<{ path: string; link: string; git?: GitResult }> {
     if (typeof name !== "string" || !name.trim()) throw new HubError(400, "name, the file's name, is required");
     const fileName: string = name;
     if (!assetTypeOf(fileName)) throw new HubError(415, `only ${Object.keys(ASSET_TYPES).join(", ")} files go next to the pages`);
@@ -427,15 +434,17 @@ export class GuideStore {
       if (await exists(file)) throw new HubError(409, `${path} already exists`);
       await writeAtomic(file, bytes);
       return { path, link: relativeLink(from, path) } as { path: string; link: string; git?: GitResult };
-    }, (out) => ({ verb: "add", files: [join(docs, ...out.path.split("/"))], user }));
+    }, (out) => ({ verb: "add", files: [join(docs, ...out.path.split("/"))], user: who.user.id }), { who, path: rel });
   }
 
   /**
    * AC5 (API-GUIDE-SAVE): written only when `ifMatch` is the current version (409 otherwise, the file left as it is);
    * `If-None-Match: *` creates a new guide (409 when it exists). The text needs a title, in its frontmatter or as a `# `
-   * heading (422); a page that never had one, as a repo may hold, is saved without (US-H7.3).
+   * heading (422); a page that never had one, as a repo may hold, is saved without (US-H7.3). who: the caller, whom the
+   * folder's editors may leave out (403, UC-004).
    */
-  async save(ws: unknown, path: unknown, text: string, opts: { ifMatch?: string; ifNoneMatch?: string; user?: string }): Promise<GuideWrite> {
+  async save(ws: unknown, path: unknown, text: string, opts: { ifMatch?: string; ifNoneMatch?: string; who?: Principal }): Promise<GuideWrite> {
+    const user = opts.who?.user.id;
     const { root, rel, abs, title: rootTitle } = await this.target(ws, path);
     const bytes = Buffer.from(text, "utf8");
     if (bytes.length > this.maxBytes) throw new HubError(413, `a guide is at most ${this.maxBytes} bytes`);
@@ -456,9 +465,9 @@ export class GuideStore {
         if (!own && pageMeta(current.toString("utf8")).title) throw untitled();
       }
       await writeAtomic(abs, bytes);
-      if (opts.user) await this.setEditor(root, rel, { by: opts.user, at: new Date().toISOString() });
+      if (user) await this.setEditor(root, rel, { by: user, at: new Date().toISOString() });
       return { path: rel, title: await titleOf(rel, abs, own, rootTitle), version: versionOf(bytes), created: create };
-    }, (w) => ({ verb: w.created ? "add" : "update", files: [abs], user: opts.user, page: { path: rel, text } }));
+    }, (w) => ({ verb: w.created ? "add" : "update", files: [abs], user, page: { path: rel, text } }), { who: opts.who, path: rel });
     // US-H7.7/AC2: a rebase on the remote's commits may have changed the file: its version is the one on disk now.
     if (out.git) {
       const now = await readIfExists(abs);
@@ -471,7 +480,7 @@ export class GuideStore {
    * US-H7.2/AC4 (API-GUIDE-CREATE): a new page titled `title` in the folder `parent` ("" is the top), or a new folder with
    * its `index.md`; ODF names the file after the title. Answers the page that was written.
    */
-  async create(ws: unknown, input: { kind?: unknown; parent?: unknown; title?: unknown }, user?: string): Promise<GuideWrite> {
+  async create(ws: unknown, input: { kind?: unknown; parent?: unknown; title?: unknown }, who?: Principal): Promise<GuideWrite> {
     const { kind } = input;
     if (kind !== "page" && kind !== "folder") throw new HubError(400, "kind is page or folder");
     const title = typeof input.title === "string" ? input.title.trim() : "";
@@ -493,16 +502,18 @@ export class GuideStore {
         throw e;
       }
       const text = kind === "page" ? setFrontmatter("", { title }) : folderPage({ title });
-      return this.save(ws, path, text, { ifNoneMatch: "*", user });
+      return this.save(ws, path, text, { ifNoneMatch: "*", who });
     });
   }
 
   /**
    * US-H7.2/AC5 (API-GUIDE-DELETE): the page of an empty folder, to trash before `removeFolder`; undefined when it has
-   * none. A folder is empty when it holds nothing but its own page and a `_group.md`; 409 otherwise.
+   * none. A folder is empty when it holds nothing but its own page and a `_group.md`; 409 otherwise. 403 when `who` may not
+   * delete the folder, before its page goes (UC-004).
    */
-  async emptyFolder(ws: unknown, path: unknown): Promise<{ path: string; version: string } | undefined> {
+  async emptyFolder(ws: unknown, path: unknown, who: Principal): Promise<{ path: string; version: string } | undefined> {
     const rel = guidePath(path);
+    await this.checkEdit(who, checkName("workspace", ws), rel, "folder");
     const dir = await locate((await this.folder(ws)).docs, rel, "folder");
     const names = await readdir(dir);
     const page = await pageNameIn(dir);
@@ -513,7 +524,7 @@ export class GuideStore {
   }
 
   /** US-H7.2/AC5: removes a folder `emptyFolder` checked, once its page is in the trash; 409 when a file came meanwhile. */
-  async removeFolder(ws: unknown, path: unknown, user?: string): Promise<void> {
+  async removeFolder(ws: unknown, path: unknown, who: Principal): Promise<void> {
     const rel = guidePath(path);
     const { root, docs } = await this.folder(ws);
     const dir = await locate(docs, rel, "folder");
@@ -526,7 +537,7 @@ export class GuideStore {
         if (code === "ENOTEMPTY" || code === "EEXIST") throw new HubError(409, `${rel} is not empty`);
         if (code !== "ENOENT") throw e;
       }
-    }, () => ({ verb: "delete", files: [dir], user }));
+    }, () => ({ verb: "delete", files: [dir], user: who.user.id }), { who, path: rel, kind: "folder" });
   }
 
   /**
@@ -544,9 +555,9 @@ export class GuideStore {
   /**
    * US-H5.2 (API-GUIDE-MOVE): renames or moves a page, or a folder with everything in it; 409 when `to` is taken. Last
    * editors follow. `hooks.before` runs once the move is checked and before the files move (the audiences go first);
-   * `hooks.failed` when moving the files fails.
+   * `hooks.failed` when moving the files fails. who: 403 unless they may edit at both ends (UC-004/E2).
    */
-  async move(ws: unknown, fromIn: unknown, toIn: unknown, hooks: { kind?: "page" | "folder"; user?: string; before?(kind: "page" | "folder"): Promise<void>; failed?(kind: "page" | "folder"): Promise<void> } = {}): Promise<GuideMove> {
+  async move(ws: unknown, fromIn: unknown, toIn: unknown, who: Principal, hooks: { kind?: "page" | "folder"; before?(kind: "page" | "folder"): Promise<void>; failed?(kind: "page" | "folder"): Promise<void> } = {}): Promise<GuideMove> {
     const from = guidePath(fromIn);
     const to = guidePath(toIn);
     if (from === to) throw new HubError(400, "from and to are the same path");
@@ -579,15 +590,17 @@ export class GuideStore {
         if (changed) await this.writeEditors(root, all);
       });
       return { kind, from, to } as GuideMove;
-    }, () => ({ verb: "move", files: [src, dst], user: hooks.user }));
+    }, () => ({ verb: "move", files: [src, dst], user: who.user.id }), { who, path: from, to, kind });
   }
 
   /**
    * US-H4.6/AC1 (API-GUIDE-DELETE, delete_guide): the page moves to .trash/<id>, only when `ifMatch` is its current version
    * (409 otherwise, nothing moved). Its own audience and slug wait under `~<id>`, so a new page at the path doesn't get
-   * them; they leave after the file, so the page never shows under its folder's audience.
+   * them; they leave after the file, so the page never shows under its folder's audience. who: the caller, whom the folder's
+   * editors may leave out (403, UC-004); the hub's own delete (attaching a source) names a `user` instead.
    */
-  async trash(ws: unknown, path: unknown, opts: { ifMatch?: string; user?: string }, settings: MoveSettings): Promise<{ id: string; path: string }> {
+  async trash(ws: unknown, path: unknown, opts: { ifMatch?: string; user?: string; who?: Principal }, settings: MoveSettings): Promise<{ id: string; path: string }> {
+    const user = opts.who?.user.id ?? opts.user;
     const { root, rel, abs } = await this.target(ws, path);
     const expected = tagOf(opts.ifMatch);
     if (!expected) throw new HubError(428, "send If-Match with the guide's version");
@@ -604,7 +617,7 @@ export class GuideStore {
       await mkdir(dir, { recursive: true });
       try {
         if (edit) await writeAtomic(join(dir, EDITORS), Buffer.from(`${JSON.stringify({ [rel]: edit }, null, 2)}\n`));
-        await this.db.insert(this.t.trashItems).values({ id, workspaceId, kind: "guide", path: rel, deletedBy: opts.user ?? null, deletedAt: new Date().toISOString() });
+        await this.db.insert(this.t.trashItems).values({ id, workspaceId, kind: "guide", path: rel, deletedBy: user ?? null, deletedAt: new Date().toISOString() });
         await rename(abs, kept);
         try {
           await settings(rel, freedName(id));
@@ -621,14 +634,15 @@ export class GuideStore {
         throw e;
       }
       return { id, path: rel };
-    }), () => ({ verb: "delete", files: [abs], user: opts.user }));
+    }), () => ({ verb: "delete", files: [abs], user }), { who: opts.who, path: rel });
   }
 
   /**
    * US-H4.6/AC3 (API-TRASH-RESTORE): a trashed page goes back to its path, or to `to`, with its last editor, audience and
    * slug; 409 when the path is taken. The audience goes first, so the page never shows under its folder's. Its new path.
+   * who: 403 unless they may edit both where it was and where it goes, as for a move (UC-004).
    */
-  async restore(ws: string, item: { id: string; path: string }, to: unknown, settings: MoveSettings): Promise<string> {
+  async restore(ws: string, item: { id: string; path: string }, to: unknown, who: Principal, settings: MoveSettings): Promise<string> {
     const { root, rel, abs } = await this.target(ws, to ?? item.path);
     const dir = join(this.dataDir, TRASH_DIR, item.id);
     const kept = join(dir, TRASHED_GUIDE);
@@ -653,7 +667,7 @@ export class GuideStore {
       if (edit) await this.setEditor(root, rel, edit);
       await rm(dir, { recursive: true, force: true });
       return rel;
-    }), () => ({ verb: "restore", files: [abs] }));
+    }), () => ({ verb: "restore", files: [abs] }), { who, path: item.path, to: rel });
   }
 
   /** AC7 (API-GUIDE-ENDPOINTS): the method and path of each of the workspace's request notebooks. */
@@ -730,10 +744,18 @@ export class GuideStore {
 
   /**
    * US-H7.6/AC4: a write of workspace `ws`, in its git queue (gitWork), then under `key`'s lock. US-H7.7: `change` names
-   * what it changed, committed and pushed once it is written.
+   * what it changed, committed and pushed once it is written. UC-004: `edit` names the page (or folder), where it goes when it
+   * moves, and who writes it, checked first; the hub's own writes name nobody.
    */
-  private writeIn<T>(ws: unknown, key: string, task: () => Promise<T>, change?: (out: T) => GitChange | undefined): Promise<T> {
-    return this.gitWork(checkName("workspace", ws), () => this.locks.run(key, task), change);
+  private writeIn<T>(ws: unknown, key: string, task: () => Promise<T>, change?: (out: T) => GitChange | undefined, edit?: { who?: Principal; path: string; to?: string; kind?: "page" | "folder" }): Promise<T> {
+    const name = checkName("workspace", ws);
+    return this.gitWork(name, async () => {
+      if (edit?.who) {
+        await this.checkEdit(edit.who, name, edit.path, edit.kind);
+        if (edit.to !== undefined) await this.checkEdit(edit.who, name, edit.to, edit.kind);
+      }
+      return this.locks.run(key, task);
+    }, change);
   }
 
   /** The workspace's guides folder (US-H7.5: its git source's docs folder in it); 404 when there is no such workspace. */

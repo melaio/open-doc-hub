@@ -27,7 +27,11 @@ interface TreeProps {
   counts?: Record<string, number>;
   /** US-H5.2/AC5: a folder's ⋯ menu (Who can read…, Move…); none when empty. */
   folderMenu?(group: GuideGroup): MoreItem[];
+  /** SCR-PUBLIC-DOCS: a page's public URL; left out, its member URL. */
+  pageUrl?(path: string): string;
 }
+
+const urlOf = ({ ws, pageUrl }: TreeProps, path: string): string => pageUrl?.(path) ?? guideUrl(ws, path);
 
 export const guideUrl = (ws: string, path: string): string => `/w/${enc(ws)}/guides/${filePath(path)}`;
 
@@ -46,6 +50,10 @@ export function trail(nodes: GuideNode[], path: string): string[] {
   return [];
 }
 
+/** UC-004: whether page `path` is in a folder closed to the caller; a folder's own page is on the folder's node. */
+export const isClosed = (nodes: GuideNode[], path: string): boolean => nodes.some((n) =>
+  (n.editable === false && (n.kind === "page" ? n.path : n.page) === path) || (n.kind === "group" && isClosed(n.children, path)));
+
 const indent = (depth: number) => ({ paddingLeft: 8 + depth * 12 });
 
 export function SideTree({ tree, ...props }: TreeProps & { tree: GuideNode[] }) {
@@ -63,7 +71,7 @@ function Level({ nodes, depth, ...props }: TreeProps & { nodes: GuideNode[]; dep
         <li key={n.path}>
           {n.kind === "group"
             ? <Group {...props} group={n} depth={depth} />
-            : <NavLink to={guideUrl(props.ws, n.path)} end style={indent(depth)}>{n.title}<AudienceMark audience={props.marks?.[n.path]} /><CommentCount count={props.counts?.[n.path]} /></NavLink>}
+            : <NavLink to={urlOf(props, n.path)} end style={indent(depth)}>{n.title}<AudienceMark audience={props.marks?.[n.path]} /><CommentCount count={props.counts?.[n.path]} /></NavLink>}
         </li>
       ))}
     </ul>
@@ -92,7 +100,7 @@ function Group({ group, depth, ...props }: TreeProps & { group: GuideGroup; dept
       <div className="grp-row">
         {group.page !== undefined ? (
           <>
-            <NavLink to={guideUrl(props.ws, group.page)} end style={indent(depth)}>
+            <NavLink to={urlOf(props, group.page)} end style={indent(depth)}>
               {group.title}<AudienceMark audience={props.marks?.[group.path]} /><CommentCount count={props.counts?.[group.page]} />
             </NavLink>
             <Fold group={group} open={open} onToggle={() => setOpen((o) => !o)} />

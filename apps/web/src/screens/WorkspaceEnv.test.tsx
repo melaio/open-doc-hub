@@ -24,6 +24,7 @@ const HISTORY = [{ at: "2026-12-10T10:00:00.000Z", user: { email: "ed@hub.test",
 let role: "viewer" | "editor" | "owner";
 let calls: { method: string; path: string; body?: unknown }[];
 let historyUrls: string[];
+let envSetupRole: "editor" | "owner";
 
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -37,6 +38,8 @@ async function hub(input: RequestInfo | URL, init: RequestInit = {}): Promise<Re
   if (pathname === "/api/auth/me") return reply(200, { user: ME, csrfToken: "csrf-1" });
   if (pathname === "/api/workspaces") return reply(200, { workspaces: [{ name: "w", createdAt: "", role }] });
   if (pathname === "/api/workspaces/w/collections") return reply(200, { collections: [{ workspace: "w", name: "c", createdAt: "" }] });
+  if (pathname === "/api/hub/config") return reply(200, { aiLinks: false, envSetupRole });
+  if (pathname === "/api/workspaces/w/collections/c/notebooks" && method === "POST") return reply(201, { file: url.searchParams.get("file"), kind: "env", version: "v1" });
   if (pathname === "/api/workspaces/w/env") return reply(200, { envs: ENVS });
   if (pathname === "/api/workspaces/w/env/shared") return reply(200, { variables: SHARED });
   if (pathname.startsWith("/api/workspaces/w/env/shared/")) return method === "DELETE" ? new Response(null, { status: 204 }) : reply(200, {});
@@ -57,6 +60,7 @@ function open() {
       <SessionProvider>
         <Routes>
           <Route path="/w/:ws/env" element={<WorkspaceEnv />} />
+          <Route path="/w/:ws/c/:col/beepost/env/san-xuat.json" element={<p>the new environment</p>} />
         </Routes>
       </SessionProvider>
     </MemoryRouter>,
@@ -67,6 +71,7 @@ beforeEach(() => {
   role = "editor";
   calls = [];
   historyUrls = [];
+  envSetupRole = "editor";
   vi.stubGlobal("fetch", vi.fn(hub));
 });
 afterEach(() => {
@@ -125,6 +130,28 @@ describe("SCR-WORKSPACE-ENV", () => {
     await vi.waitFor(() => expect(calls).toContainEqual({ method: "PUT", path: "/api/workspaces/w/env/shared/apiKey", body: { value: "s3", secret: true } }));
     await user.click(screen.getByRole("button", { name: "Delete workspace variable token" }));
     await vi.waitFor(() => expect(calls).toContainEqual({ method: "DELETE", path: "/api/workspaces/w/env/shared/token", body: undefined }));
+  });
+
+  it("adds an environment and opens it for its variables", async () => {
+    const user = userEvent.setup();
+    open();
+    expect(await screen.findByRole("link", { name: "Edit variables of c/env.json" })).toHaveAttribute("href", "/w/w/c/c/beepost/env.json");
+    await user.type(await screen.findByLabelText("New environment name"), "Sản xuất");
+    await user.click(screen.getByRole("button", { name: "Add environment" }));
+    expect(await screen.findByText("the new environment")).toBeInTheDocument();
+    expect(calls).toContainEqual({
+      method: "POST",
+      path: "/api/workspaces/w/collections/c/notebooks?file=env%2Fsan-xuat.json",
+      body: expect.objectContaining({ format: "melaio.notebook", kind: "env", name: "Sản xuất" }),
+    });
+  });
+
+  it("HUB_ENV_SETUP_ROLE=owner: an editor can't add an environment", async () => {
+    envSetupRole = "owner";
+    open();
+    expect(await screen.findByText("apiKey")).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByLabelText("New environment name")).toBeNull());
+    expect(screen.queryByRole("link", { name: /^Edit variables/ })).toBeNull();
   });
 
   it("US-H3.8/AC4: owners get a History tab with the reveals and filters", async () => {

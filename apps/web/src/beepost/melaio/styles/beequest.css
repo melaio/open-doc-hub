@@ -163,7 +163,7 @@
 .bq-kv { display: flex; flex-direction: column; gap: 4px; }
 .bq-kv-row { display: grid; grid-template-columns: 18px minmax(0, 2fr) minmax(0, 3fr) 26px; gap: 6px; align-items: center; }
 .bq-kv-row .input { height: calc(28 * var(--u)); font-size: var(--fs-mono); min-width: 0; }
-.bq-kv-row.off .input, .bq-kv-row.off .bq-code { opacity: .5; text-decoration: line-through; }
+.bq-kv-row.off .input, .bq-kv-row.off .bq-code { opacity: .5; }
 .bq-varfield { min-width: 0; }
 .bq-kv-row .bq-code.single { height: calc(28 * var(--u)); }
 .bq-kv-row .bq-code.single .cm-scroller { line-height: calc(28 * var(--u) - 2px); }

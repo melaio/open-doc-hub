@@ -37,43 +37,65 @@ function SpecRepoCard({ ws, repo, owner, onChanged }: { ws: string; repo: api.Sp
   };
 
   return (
-    <section aria-label={repo.url}>
-      <h2><code>{repo.url}</code></h2>
-      <dl>
-        <dt>Default branch</dt>
-        <dd>{repo.defaultBranch ?? "none"}</dd>
-        <dt>Last fetched commit</dt>
-        <dd><code>{repo.head ? repo.head.slice(0, 12) : "none"}</code></dd>
-        <dt>Last fetch</dt>
-        <dd>{when(repo.lastFetchAt)}</dd>
-        <dt>Credential</dt>
-        <dd>{CREDENTIAL_LABEL[repo.credential]}</dd>
-        {repo.publicKey && (
-          <>
-            <dt>Deploy key</dt>
-            <dd><code>{repo.publicKey}</code></dd>
-          </>
+    <section className="section-card" aria-label={repo.url}>
+      <div className="section-card-head">
+        <div>
+          <h2><code>{repo.url}</code></h2>
+        </div>
+        {owner && (
+          <div className="inline">
+            {!hook && <button type="button" className="btn small" disabled={busy} onClick={() => void showWebhook()}>Show webhook</button>}
+            <button type="button" className="btn small danger" disabled={busy} onClick={remove}>Remove</button>
+          </div>
         )}
-        {repo.lastError && (
-          <>
-            <dt>Last error</dt>
-            <dd className="error">{repo.lastError}</dd>
-          </>
-        )}
-        {hook && (
-          <>
-            <dt>Webhook URL</dt>
-            <dd><code>{`${window.location.origin}${hook.path}`}</code></dd>
-            <dt>Webhook secret</dt>
-            <dd><code>{hook.secret}</code></dd>
-          </>
-        )}
-      </dl>
-      {hook && <p className="small">Add a push webhook on the forge with this URL and secret (GitLab: the secret token), content type JSON: a push then shows here within seconds.</p>}
-      <SpecRules ws={ws} repo={repo.id} owner={owner} />
-      {owner && !hook && <button type="button" className="btn" disabled={busy} onClick={() => void showWebhook()}>Show webhook</button>}
-      {owner && <button type="button" className="btn danger" disabled={busy} onClick={remove}>Remove</button>}
-      {error && <p className="error small" role="alert">{error}</p>}
+      </div>
+      <div className="section-card-body">
+        <dl className="kv-grid">
+          <div className="kv-item">
+            <dt>Default branch</dt>
+            <dd>{repo.defaultBranch ?? "none"}</dd>
+          </div>
+          <div className="kv-item">
+            <dt>Last fetched commit</dt>
+            <dd><code>{repo.head ? repo.head.slice(0, 12) : "none"}</code></dd>
+          </div>
+          <div className="kv-item">
+            <dt>Last fetch</dt>
+            <dd>{when(repo.lastFetchAt)}</dd>
+          </div>
+          <div className="kv-item">
+            <dt>Credential</dt>
+            <dd>{CREDENTIAL_LABEL[repo.credential]}</dd>
+          </div>
+          {repo.publicKey && (
+            <div className="kv-item full">
+              <dt>Deploy key</dt>
+              <dd><code>{repo.publicKey}</code></dd>
+            </div>
+          )}
+          {repo.lastError && (
+            <div className="kv-item full">
+              <dt>Last error</dt>
+              <dd className="error">{repo.lastError}</dd>
+            </div>
+          )}
+          {hook && (
+            <>
+              <div className="kv-item full">
+                <dt>Webhook URL</dt>
+                <dd><code>{`${window.location.origin}${hook.path}`}</code></dd>
+              </div>
+              <div className="kv-item full">
+                <dt>Webhook secret</dt>
+                <dd><code>{hook.secret}</code></dd>
+              </div>
+            </>
+          )}
+        </dl>
+        {hook && <p className="muted small">Add a push webhook on the forge with this URL and secret (GitLab: the secret token), content type JSON: a push then shows here within seconds.</p>}
+        <SpecRules ws={ws} repo={repo.id} owner={owner} />
+        {error && <p className="error small" role="alert">{error}</p>}
+      </div>
     </section>
   );
 }
@@ -110,45 +132,57 @@ function AttachForm({ ws, deployKey, onChanged }: { ws: string; deployKey: strin
   });
 
   return (
-    <form className="form" aria-label="Attach a spec repository" onSubmit={(e: FormEvent) => { e.preventDefault(); void attach(); }}>
-      <h2>Attach a repository</h2>
-      <p>Every member of this workspace will read the specs and pull requests of the repository, also those with no access to it on the forge.</p>
-      <label>
-        Repository URL
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://git.example.com/acme/product.git" required />
-      </label>
-      <fieldset>
-        <legend>Credential</legend>
-        {(["none", "token", "ssh"] as const).map((c) => (
-          <label key={c}>
-            <input type="radio" name="credential" value={c} checked={credential === c} onChange={() => setCredential(c)} />
-            {CREDENTIAL_LABEL[c]}
-          </label>
-        ))}
-      </fieldset>
-      {credential === "token" && (
-        <label>
-          Token
-          <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="the token, or user:token" />
-        </label>
-      )}
-      {credential === "ssh" && (
+    <section className="section-card">
+      <div className="section-card-head">
         <div>
-          {deployKey ? (
-            <>
-              <p className="small">Add this public key to the repository as a deploy key; read access is enough. The next repository gets a key of its own.</p>
-              <pre><code>{deployKey}</code></pre>
-              <button type="button" className="btn" onClick={() => void navigator.clipboard?.writeText(deployKey)}>Copy public key</button>
-            </>
-          ) : <p className="muted small">No deploy key yet.</p>}
-          <button type="button" className="btn" disabled={busy} onClick={() => void newKey()}>{deployKey ? "Generate a new key" : "Generate a deploy key"}</button>
+          <h2>Attach a repository</h2>
         </div>
-      )}
-      <div>
-        <button className="btn primary" disabled={busy || !url.trim()}>Attach repository</button>
       </div>
-      {error && <p className="error small" role="alert">{error}</p>}
-    </form>
+      <div className="section-card-body">
+        <form className="form-stack" aria-label="Attach a spec repository" onSubmit={(e: FormEvent) => { e.preventDefault(); void attach(); }}>
+          <p className="muted" style={{ margin: 0 }}>Every member of this workspace will read the specs and pull requests of the repository, also those with no access to it on the forge.</p>
+          <label className="field-col">
+            Repository URL
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://git.example.com/acme/product.git" required />
+          </label>
+          <fieldset>
+            <legend>Credential</legend>
+            <div className="radio-cards">
+              {(["none", "token", "ssh"] as const).map((c) => (
+                <label key={c} className="radio-card">
+                  <input type="radio" name="credential" value={c} checked={credential === c} onChange={() => setCredential(c)} />
+                  <span>{CREDENTIAL_LABEL[c]}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {credential === "token" && (
+            <label className="field-col">
+              Token
+              <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="the token, or user:token" />
+            </label>
+          )}
+          {credential === "ssh" && (
+            <div className="sub-card">
+              {deployKey ? (
+                <>
+                  <p className="muted small">Add this public key to the repository as a deploy key; read access is enough. The next repository gets a key of its own.</p>
+                  <pre><code>{deployKey}</code></pre>
+                </>
+              ) : <p className="muted small">No deploy key yet.</p>}
+              <div className="inline">
+                {deployKey && <button type="button" className="btn small" onClick={() => void navigator.clipboard?.writeText(deployKey)}>Copy public key</button>}
+                <button type="button" className="btn small" disabled={busy} onClick={() => void newKey()}>{deployKey ? "Generate a new key" : "Generate a deploy key"}</button>
+              </div>
+            </div>
+          )}
+          <div className="inline">
+            <button className="btn primary" disabled={busy || !url.trim()}>Attach repository</button>
+          </div>
+          {error && <p className="error small" role="alert">{error}</p>}
+        </form>
+      </div>
+    </section>
   );
 }
 
@@ -167,10 +201,16 @@ export function SpecReposScreen() {
         </div>
       </div>
       {shown && <p className="error" role="alert">{shown}</p>}
-      {list.data?.repos.length === 0 && <p className="muted">No spec repository is attached to this workspace.</p>}
-      {list.data?.repos.map((r) => <SpecRepoCard key={r.id} ws={ws} repo={r} owner={owner} onChanged={list.reload} />)}
-      {workspace.data && !owner && <p className="muted small">Read-only: only owners of this workspace attach and remove spec repositories.</p>}
-      {owner && <AttachForm ws={ws} deployKey={list.data?.deployKey ?? null} onChanged={list.reload} />}
+      <div className="section-stack">
+        {list.data?.repos.length === 0 && (
+          <div className="empty-state">
+            <p className="muted">No spec repository is attached to this workspace.</p>
+          </div>
+        )}
+        {list.data?.repos.map((r) => <SpecRepoCard key={r.id} ws={ws} repo={r} owner={owner} onChanged={list.reload} />)}
+        {workspace.data && !owner && <p className="muted small">Read-only: only owners of this workspace attach and remove spec repositories.</p>}
+        {owner && <AttachForm ws={ws} deployKey={list.data?.deployKey ?? null} onChanged={list.reload} />}
+      </div>
     </Screen>
   );
 }
