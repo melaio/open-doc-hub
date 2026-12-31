@@ -65,6 +65,17 @@ describe("US-H10.2 branding", () => {
     await waitFor(() => expect(sent[1]).toEqual({ title: null, color: null, logo: null, favicon: null }));
   });
 
+  it("US-H10.3/AC4: an owner uploads and saves the workspace's favicon", async () => {
+    const user = userEvent.setup();
+    render(<BrandSettings ws="w" />);
+    const save = await screen.findByRole("button", { name: "Save branding" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.upload(screen.getByLabelText("Favicon file"), new File(["logo"], "icon.png", { type: "image/png" }));
+    expect(await screen.findByAltText("Favicon preview")).toHaveAttribute("src", LOGO);
+    await user.click(save);
+    await waitFor(() => expect(sent).toEqual([{ title: null, color: null, logo: null, favicon: LOGO }]));
+  });
+
   it("AC3: the colour picker sets the colour that is saved", async () => {
     const user = userEvent.setup();
     render(<BrandSettings ws="w" />);

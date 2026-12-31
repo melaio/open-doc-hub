@@ -34,7 +34,7 @@ export interface Tool {
   name: string;
   description: string;
   apiId: string;
-  input: z.AnyZodObject;
+  input: z.ZodObject;
   shared?: true;
   target?: (args: never) => string;
   handler: (args: never, ctx: ToolContext) => Promise<string | object>;

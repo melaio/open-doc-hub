@@ -1,5 +1,12 @@
 
 
+# US-H10.3 — The hub's logo and favicon, and a workspace's favicon: report
+
+## Verify
+
+- `pnpm --filter @beepost-hub/server exec vitest run test/brand.test.ts test/roles.test.ts` — US-H10.3/AC1, US-H10.3/AC2, US-H10.3/AC4
+- `pnpm --filter @beepost-hub/web exec vitest run src/screens/AdminBranding.test.tsx src/screens/BrandSettings.test.tsx src/manage/ManageShell.test.tsx` — US-H10.3/AC3, US-H10.3/AC4, US-H10.3/AC5
+
 ## Verify results
 
 verify: wait · commit 3bd1de3d · diff e5df9526 · round 0 · by you · 2026-12-31 09:13

@@ -31,6 +31,9 @@ let listed: Listed[] | undefined;
 /** API-SOURCE-SET: the bodies sent, and an error it answers instead of storing them. */
 let sets: Partial<GitSource>[];
 let refusal: string | undefined;
+/** API-SOURCE-SET at a folder: the bodies sent; API-SOURCE-DELETE: the queries sent. */
+let folderSets: Record<string, unknown>[];
+let deleted: string[];
 let events: SyncEvent[];
 let pullAnswer: { status: number; body: unknown };
 
@@ -60,7 +63,16 @@ async function hub(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
     sent = JSON.parse(String(init?.body));
     return reply(202, { results: many });
   }
+  if (method === "PUT" && pathname === "/api/workspaces/w/sources") {
+    const { confirmAudience, ...body } = JSON.parse(String(init?.body)) as Partial<Listed> & { confirmAudience?: boolean };
+    folderSets.push({ ...body, ...(confirmAudience ? { confirmAudience } : {}) });
+    if (!confirmAudience) return reply(409, { error: "services/billing is public, so anyone will read the repository's pages", audience: "public" });
+    listed = [...(listed ?? []), listedAt(body.mount!, { url: body.url })];
+    return reply(200, listed.at(-1));
+  }
+  if (method === "POST" && pathname === "/api/workspaces/w/sources/id-services-billing/pull") return reply(pullAnswer.status, pullAnswer.body);
   if (method === "DELETE" && pathname.startsWith("/api/workspaces/w/sources/")) {
+    deleted.push(new URL(String(input), "http://hub.test").search);
     listed = listed?.filter((s) => !pathname.endsWith(`/${s.id}`));
     return new Response(null, { status: 204 });
   }
@@ -79,6 +91,8 @@ async function hub(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
     "/api/workspaces/w/source": { source, deployKey: null },
     "/api/workspaces/w/sources": { sources: listed ?? (source ? [{ ...source, id: "id-root", mount: "", onDetach: "keep" }] : []) },
     "/api/workspaces/w/source/events": { events },
+    "/api/workspaces/w/sources/id-services-billing/events": { events: events.slice(0, 2) },
+    "/api/workspaces/w/sources/id-services-billing/webhook": { path: "/api/workspaces/w/sources/id-services-billing/webhook", secret: SECRET },
     "/api/trash": { items: [] },
     "/api/notifications": { unread: 0, notifications: [] },
   };
@@ -102,6 +116,8 @@ beforeEach(() => {
   listed = undefined;
   sets = [];
   refusal = undefined;
+  folderSets = [];
+  deleted = [];
   events = twenty();
   pullAnswer = { status: 200, body: { result: "unchanged", head: HEAD, changed: [], source } };
   vi.stubGlobal("fetch", vi.fn(hub));
@@ -225,6 +241,48 @@ describe("H14.7 SCR-MANAGE-SOURCES with several repositories", () => {
   });
 });
 
+
+describe("H14 SCR-MANAGE-SOURCES, a repository at a folder", () => {
+  const BILLING = "https://git.example.test/acme/billing.git";
+
+  it("UC-002/AC1, AC9 with one at the root, an owner attaches another at a folder once they confirm who reads it", async () => {
+    const user = userEvent.setup();
+    listed = [listedAt("")];
+    open();
+    await user.click(await screen.findByRole("button", { name: "Attach a repository at a folder" }));
+    const form = screen.getByRole("form", { name: "Attach a git repository" });
+    await user.type(within(form).getByLabelText("Repository URL"), BILLING);
+    expect(within(form).getByRole("button", { name: "Attach repository" })).toBeDisabled();
+    await user.type(within(form).getByLabelText("Shown at"), "services/billing/");
+    await user.click(within(form).getByRole("button", { name: "Attach repository" }));
+    const ask = await within(form).findByRole("alertdialog");
+    expect(ask).toHaveTextContent("anyone will read the repository's pages");
+    await user.click(within(ask).getByRole("button", { name: "Attach anyway" }));
+    await waitFor(async () => expect(bodyRows(await repositories())).toHaveLength(2));
+    const body = { url: BILLING, credential: "none", mount: "services/billing" };
+    expect(folderSets).toEqual([body, { ...body, confirmAudience: true }]);
+    expect(sets).toEqual([]);
+    expect(screen.queryByRole("form", { name: "Attach a git repository" })).toBeNull();
+  });
+
+  it("UC-002/AC5 its details pull it and detach it, saying first that its pages go to the trash", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    listed = [listedAt(""), { ...listedAt("services/billing", { url: BILLING }), onDetach: "trash" }];
+    open();
+    await user.click(await screen.findByRole("button", { name: "Details of services/billing" }));
+    const details = await screen.findByRole("region", { name: "Repository at services/billing" });
+    expect(await within(details).findByText(`${window.location.origin}/api/workspaces/w/sources/id-services-billing/webhook`)).toBeInTheDocument();
+    await user.click(within(details).getByRole("button", { name: "Pull now" }));
+    expect(await within(details).findByText(`Already up to date at ${HEAD.slice(0, 12)}.`)).toBeInTheDocument();
+    expect(asked).toContain("POST /api/workspaces/w/sources/id-services-billing/pull");
+    await user.click(within(details).getByRole("button", { name: "Detach repository" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("The pages at services/billing go to the trash"));
+    expect(deleted).toEqual(["?confirm=true"]);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Repository at services/billing" })).toBeNull());
+    confirm.mockRestore();
+  });
+});
 
 describe("H14.8 SCR-MANAGE-SOURCES, a list of repositories", () => {
   const url = (name: string) => `https://git.example.test/acme/${name}.git`;

@@ -17,7 +17,7 @@ const isObject = (v: unknown): v is Obj => !!v && typeof v === "object" && !Arra
 const objects = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObject) : []);
 
 const COLLECTION = z.string().describe("The collection's name, from list_collections");
-const NOTEBOOK = z.record(z.unknown()).describe("The whole notebook as a JSON object, in the format notebook_format describes");
+const NOTEBOOK = z.record(z.string(), z.unknown()).describe("The whole notebook as a JSON object, in the format notebook_format describes");
 const SECRETS = "In an env, declare a secret variable with secret: true and value \"\": a person sets its value on the hub, and a non-empty value is refused.";
 
 /** AC2: the notebook as packages/format reads it; 422 with its message when it isn't one. */

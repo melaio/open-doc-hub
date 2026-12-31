@@ -4,7 +4,7 @@ Open an issue before a large change, so the approach is agreed before you write 
 
 ## Set up
 
-You need Node 22 or later and pnpm. Docker is needed only to run the whole hub locally.
+You need Node 22 or 24 (the script sandbox, `isolated-vm`, doesn't run on Node 26 yet) and pnpm. Docker is needed only to run the whole hub locally.
 
 ```sh
 pnpm install

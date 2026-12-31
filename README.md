@@ -215,7 +215,7 @@ The role can't be higher than yours in that workspace. A token reaches one works
 
 Clients that start a local command use `beepost mcp`, which forwards their messages to the hub's `/mcp`. It reads the token from `BEEPOST_TOKEN` only. A client that speaks HTTP doesn't need it: see [Direct HTTP](#direct-http).
 
-From a checkout of this repository, with Node 22 or later:
+From a checkout of this repository, with Node 22 or 24:
 
 ```sh
 pnpm install
@@ -420,7 +420,7 @@ Compose only: `HUB_IMAGE` (the image to run, default `open-doc-hub:local`, built
 
 ## Development
 
-You need Node 22 or later, pnpm and Docker. Copy `.env.example` to `.env`, set `HUB_SECRET_KEY` and the first admin, then use these commands:
+You need Node 22 or 24 (the script sandbox, `isolated-vm`, doesn't run on Node 26 yet), pnpm and Docker. Copy `.env.example` to `.env`, set `HUB_SECRET_KEY` and the first admin, then use these commands:
 
 | Command | What it does |
 |---|---|

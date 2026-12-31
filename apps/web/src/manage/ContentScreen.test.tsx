@@ -25,6 +25,8 @@ let source: { url: string; branch: string; readOnly: boolean } | null;
 let limits: Record<string, string[]>;
 let files: Record<string, File>;
 let calls: Call[];
+/** H14.6: what API-GUIDE-MOVE answers instead of a plain move. */
+let moveAnswer: { status: number; body: Record<string, unknown> } | undefined;
 
 const reply = (status: number, body: unknown) => new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const titleOf = (text: string) => /title: (.*?)\r?\n/.exec(text)?.[1] ?? "";
@@ -101,11 +103,15 @@ async function hub(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
   }
   if (pathname === `${G}/move`) {
     const { from, to, kind } = JSON.parse(String(init?.body)) as Record<string, string>;
+    if (moveAnswer && moveAnswer.status !== 200) {
+      files[to!] = files[from!]!;
+      return reply(moveAnswer.status, moveAnswer.body);
+    }
     if (files[from!]) {
       files[to!] = files[from!]!;
       delete files[from!];
     }
-    return reply(200, { kind, from, to });
+    return reply(200, { kind, from, to, ...moveAnswer?.body });
   }
   const path = decodeURIComponent(pathname.slice(G.length + 1));
   const file = files[path];
@@ -160,6 +166,7 @@ beforeEach(() => {
   role = "editor";
   source = null;
   calls = [];
+  moveAnswer = undefined;
   limits = {};
   files = {
     "start/install": { text: INSTALL, version: "v1", by: "Me" },
@@ -412,6 +419,27 @@ describe("US-H7.2 SCR-MANAGE-CONTENT", () => {
       { from: "start/install", to: "start/setup", kind: "page" },
       { from: "about", to: "start/about", kind: "page" },
     ]));
+    expect(where()).toBe("/w/w/manage/content/start/setup");
+  });
+
+  it("H14.6: a move that stopped half-way says so and shows the page at both paths", async () => {
+    vi.mocked(window.prompt).mockReturnValue("setup");
+    moveAnswer = { status: 409, body: { error: "The page is now at start/setup, but it is still at start/install too" } };
+    open();
+    await editor();
+    await choose("Install", "Rename…");
+    expect(await screen.findByRole("alert")).toHaveTextContent("still at start/install too");
+    await waitFor(async () => expect(within(await tree$()).getAllByRole("link", { name: "Install" })).toHaveLength(2));
+    expect(where()).toBe("/w/w/manage/content/start/install");
+  });
+
+  it("H14.6: a move whose removal isn't pushed yet says why", async () => {
+    vi.mocked(window.prompt).mockReturnValue("setup");
+    moveAnswer = { status: 200, body: { git: { commit: "c1", pushed: true }, removed: { commit: "c2", pushed: false, error: "the remote can't be reached" } } };
+    open();
+    await editor();
+    await choose("Install", "Rename…");
+    expect(await screen.findByText(/^Moved in the hub but not pushed/)).toHaveTextContent("the remote can't be reached");
     expect(where()).toBe("/w/w/manage/content/start/setup");
   });
 

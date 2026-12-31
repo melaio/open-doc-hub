@@ -2,7 +2,7 @@
 // detach here (US-H7.5; editors and viewers see it read-only), and its API sources (collections), which editors add and
 // whose OpenAPI document they import (SCR-COLLECTION-IMPORT-OPENAPI). US-H7.6: editors pull the repository now, owners
 // copy its webhook, everyone sees its last sync events. H14.7: everyone sees every repository of the workspace, the one at
-// the root and those in folders. H14.8: owners attach a list of them at once. (API-SOURCE-LIST, API-SOURCE-SET-MANY, API-SOURCE-GET, API-SOURCE-KEY, API-SOURCE-TEST, API-SOURCE-SET,
+// the root and those in folders, and owners attach, pull and detach each (UC-002/1, UC-002/3a). H14.8: owners attach a list of them at once. (API-SOURCE-LIST, API-SOURCE-SET-MANY, API-SOURCE-GET, API-SOURCE-KEY, API-SOURCE-TEST, API-SOURCE-SET,
 // API-SOURCE-DELETE, API-SOURCE-PULL, API-SOURCE-WEBHOOK-GET, API-SOURCE-EVENTS, API-WORKSPACE-LIST, API-COLLECTION-LIST,
 // API-COLLECTION-CREATE) US-H12.4/AC1: owners make the repository read only in the hub, when attaching it and later.
 import { useState, type FormEvent } from "react";
@@ -86,8 +86,8 @@ function ReadOnlyBox({ checked, disabled, onChange }: { checked: boolean; disabl
 }
 
 /** US-H7.6/AC6: the webhook's URL and secret, to copy into the git host (owners only: API-SOURCE-WEBHOOK-GET). */
-function Webhook({ ws }: { ws: string }) {
-  const hook = useLoad(() => api.getWebhook(ws), [ws]);
+function Webhook({ ws, id }: { ws: string; id?: string }) {
+  const hook = useLoad(() => api.getWebhook(ws, id), [ws, id]);
   const [shown, setShown] = useState(false);
   if (hook.error) return <p className="error small" role="alert">{hook.error}</p>;
   if (!hook.data) return null;
@@ -146,20 +146,21 @@ function SyncEvents({ events }: { events: api.SyncEvent[] }) {
 
 /**
  * US-H7.5/AC5: an owner detaches the repository; its files stay as plain guides. US-H7.6/AC6: editors pull it now (a
- * failed pull shows its error, AC5), owners copy its webhook, everyone sees the last sync events.
+ * failed pull shows its error, AC5), owners copy its webhook, everyone sees the last sync events. H14: `at` is the
+ * repository in a folder; none for the one at the root.
  */
-function AttachedSource({ ws, source, owner, editor, onChanged }: { ws: string; source: api.GitSource; owner: boolean; editor: boolean; onChanged(): void }) {
+function AttachedSource({ ws, source, at, owner, editor, onChanged }: { ws: string; source: api.GitSource; at?: api.GitSourceListed; owner: boolean; editor: boolean; onChanged(): void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [note, setNote] = useState<string>();
-  const events = useLoad(() => api.getSyncEvents(ws), [ws]);
+  const events = useLoad(() => api.getSyncEvents(ws, at?.id), [ws, at?.id]);
 
   async function pullNow() {
     setBusy(true);
     setError(undefined);
     setNote(undefined);
     try {
-      const r = await api.pullSource(ws);
+      const r = await api.pullSource(ws, at?.id);
       setNote(r.result === "unchanged"
         ? `Already up to date at ${r.head.slice(0, 12)}.`
         : `Pulled ${r.head.slice(0, 12)}: ${r.changed.length} page(s) changed.`);
@@ -178,7 +179,7 @@ function AttachedSource({ ws, source, owner, editor, onChanged }: { ws: string; 
     setError(undefined);
     setNote(undefined);
     try {
-      await api.setSourceReadOnly(ws, on);
+      await api.setSourceReadOnly(ws, on, at?.mount);
       onChanged();
     } catch (e) {
       setError(messageOf(e));
@@ -188,11 +189,14 @@ function AttachedSource({ ws, source, owner, editor, onChanged }: { ws: string; 
   }
 
   async function detach() {
-    if (!window.confirm("Detach this repository? Its files stay as plain guides; the hub no longer pulls or pushes.")) return;
+    const trash = at?.onDetach === "trash";
+    const pages = trash ? `The pages at ${at.mount} go to the trash` : "Its files stay as plain guides";
+    if (!window.confirm(`Detach this repository? ${pages}; the hub no longer pulls or pushes.`)) return;
     setBusy(true);
     setError(undefined);
     try {
-      await api.deleteSource(ws);
+      if (at) await api.removeSource(ws, at.id, trash);
+      else await api.deleteSource(ws);
       onChanged();
     } catch (e) {
       setError(messageOf(e));
@@ -213,7 +217,7 @@ function AttachedSource({ ws, source, owner, editor, onChanged }: { ws: string; 
       )}
       {note && <p className="ok-banner small" role="status">{note}</p>}
       {error && <p className="error small" role="alert">{error}</p>}
-      {owner && <Webhook ws={ws} />}
+      {owner && <Webhook ws={ws} id={at?.id} />}
       <section className="sub-card" aria-label="Last sync events">
         <h3>Last sync events</h3>
         {events.error && <p className="error small" role="alert">{events.error}</p>}
@@ -223,8 +227,13 @@ function AttachedSource({ ws, source, owner, editor, onChanged }: { ws: string; 
   );
 }
 
-/** US-H7.5/AC1, AC2: an owner enters the repository and its credential, tests access and attaches it. */
-function AttachForm({ ws, deployKey, onChanged }: { ws: string; deployKey: string | null; onChanged(): void }) {
+/**
+ * US-H7.5/AC1, AC2: an owner enters the repository and its credential, tests access and attaches it. H14.2: at the root or
+ * at a folder; only at a folder once the root has a repository (`rooted`).
+ */
+function AttachForm({ ws, rooted, rootKey, onKey, onAttached }: { ws: string; rooted: boolean; rootKey: string | null; onKey(): void; onAttached(): void }) {
+  const [mount, setMount] = useState("");
+  const [folderKey, setFolderKey] = useState<{ at: string; publicKey: string }>();
   const [url, setUrl] = useState("");
   const [branch, setBranch] = useState("");
   const [folder, setFolder] = useState("");
@@ -234,15 +243,21 @@ function AttachForm({ ws, deployKey, onChanged }: { ws: string; deployKey: strin
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [note, setNote] = useState<string>();
-  const [held, setHeld] = useState<{ pages: number; files: number }>();
+  /** What the owner must confirm: the pages it takes the place of, and who reads a shared folder (UC-002/E2, UC-002/E4). */
+  const [held, setHeld] = useState<{ pages?: number; files: number; audience?: string }>();
+  const at = mount.trim().replace(/^\/+|\/+$/g, "");
+  const deployKey = at ? (folderKey?.at === at ? folderKey.publicKey : null) : rootKey;
+  const ready = Boolean(url.trim() && (at || !rooted));
 
-  const input = (confirm = false): api.GitSourceInput => ({
+  const input = (confirmed?: typeof held): api.GitSourceInput => ({
     url: url.trim(),
     credential,
     ...(branch.trim() ? { branch: branch.trim() } : {}),
     ...(folder.trim() ? { folder: folder.trim() } : {}),
     ...(credential === "token" && token ? { token } : {}),
-    ...(confirm ? { confirm: true } : {}),
+    ...(at ? { mount: at } : {}),
+    ...(confirmed?.pages !== undefined ? { confirm: true } : {}),
+    ...(confirmed?.audience ? { confirmAudience: true } : {}),
     ...(readOnly ? { readOnly: true } : {}),
   });
 
@@ -264,28 +279,35 @@ function AttachForm({ ws, deployKey, onChanged }: { ws: string; deployKey: strin
     setNote(`Access works: ${r.branch} is at ${r.head.slice(0, 12)}.`);
   });
 
-  const attach = (confirm: boolean) => step(async () => {
+  const attach = (confirmed?: typeof held) => step(async () => {
     try {
-      await api.setSource(ws, input(confirm));
+      await api.setSource(ws, input(confirmed));
     } catch (e) {
-      if (e instanceof api.ApiError && e.status === 409 && typeof e.body.pages === "number") {
-        setHeld({ pages: e.body.pages, files: typeof e.body.files === "number" ? e.body.files : 0 });
+      if (e instanceof api.ApiError && e.status === 409 && (typeof e.body.pages === "number" || e.body.audience)) {
+        setHeld({
+          pages: typeof e.body.pages === "number" ? e.body.pages : undefined,
+          files: typeof e.body.files === "number" ? e.body.files : 0,
+          audience: e.body.audience ? e.message : undefined,
+        });
         return;
       }
       throw e;
     }
     setHeld(undefined);
     setToken("");
-    onChanged();
+    setUrl("");
+    setMount("");
+    onAttached();
   });
 
   const newKey = () => step(async () => {
-    await api.newDeployKey(ws);
-    onChanged();
+    const { publicKey } = await api.newDeployKey(ws, at);
+    if (at) setFolderKey({ at, publicKey });
+    else onKey();
   });
 
   return (
-    <form className="form-stack" aria-label="Attach a git repository" onSubmit={(e: FormEvent) => { e.preventDefault(); void attach(false); }}>
+    <form className="form-stack" aria-label="Attach a git repository" onSubmit={(e: FormEvent) => { e.preventDefault(); void attach(); }}>
       <label className="field-col">
         Repository URL
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://git.example.com/acme/docs.git" required />
@@ -293,6 +315,10 @@ function AttachForm({ ws, deployKey, onChanged }: { ws: string; deployKey: strin
       <label className="field-col">
         Branch
         <input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="the remote's default branch" />
+      </label>
+      <label className="field-col">
+        Shown at
+        <input value={mount} onChange={(e) => { setMount(e.target.value); setHeld(undefined); }} placeholder={rooted ? "services/billing" : "services/billing (optional: the root)"} required={rooted} />
       </label>
       <label className="field-col">
         Folder
@@ -325,25 +351,25 @@ function AttachForm({ ws, deployKey, onChanged }: { ws: string; deployKey: strin
           ) : <p className="muted small">No deploy key yet.</p>}
           <div className="inline">
             {deployKey && <button type="button" className="btn small" onClick={() => void navigator.clipboard?.writeText(deployKey)}>Copy public key</button>}
-            <button type="button" className="btn small" disabled={busy} onClick={() => void newKey()}>{deployKey ? "Generate a new key" : "Generate a deploy key"}</button>
+            <button type="button" className="btn small" disabled={busy || (rooted && !at)} onClick={() => void newKey()}>{deployKey ? "Generate a new key" : "Generate a deploy key"}</button>
           </div>
         </div>
       )}
       <ReadOnlyBox checked={readOnly} onChange={setReadOnly} />
       <div className="inline">
-        <button type="button" className="btn" disabled={busy || !url.trim()} onClick={() => void test()}>Test access</button>
-        <button className="btn primary" disabled={busy || !url.trim()}>Attach repository</button>
+        <button type="button" className="btn" disabled={busy || !ready} onClick={() => void test()}>Test access</button>
+        <button className="btn primary" disabled={busy || !ready}>Attach repository</button>
       </div>
       {note && <p className="ok-banner small" role="status">{note}</p>}
       {error && <p className="error small" role="alert">{error}</p>}
       {held && (
-        <div className="banner warn" role="alertdialog" aria-label="Guides already in this workspace">
+        <div className="banner warn" role="alertdialog" aria-label={held.audience ? "Confirm the attach" : "Guides already in this workspace"}>
           <p style={{ margin: 0 }}>
-            This workspace already has {held.pages} page(s){held.files ? ` and ${held.files} other file(s)` : ""}. Attaching moves the pages
-            to the trash{held.files ? " and removes the other files" : ""}; the repository's pages take their place.
+            {held.audience ?? <>{at || "This workspace"} already has {held.pages} page(s){held.files ? ` and ${held.files} other file(s)` : ""}. Attaching moves the pages
+            to the trash{held.files ? " and removes the other files" : ""}; the repository's pages take their place.</>}
           </p>
           <div className="inline">
-            <button type="button" className="btn small danger" disabled={busy} onClick={() => void attach(true)}>Move them to the trash and attach</button>
+            <button type="button" className="btn small danger" disabled={busy} onClick={() => void attach(held)}>{held.pages === undefined ? "Attach anyway" : "Move them to the trash and attach"}</button>
             <button type="button" className="btn small" onClick={() => setHeld(undefined)}>Cancel</button>
           </div>
         </div>
@@ -431,10 +457,13 @@ function AttachListForm({ ws, onChanged }: { ws: string; onChanged(): void }) {
 
 /**
  * H14.7 (UC-002/AC13): every repository of the workspace, a failing one marked in words and colour (API-SOURCE-LIST).
- * H14.8: owners remove one that was never attached, its clone having failed (API-SOURCE-DELETE).
+ * Details opens one in a folder; the root's is below the table. H14.8: owners remove one that was never attached, its
+ * clone having failed (API-SOURCE-DELETE).
  */
-function Repositories({ ws, sources, owner, onChanged }: { ws: string; sources: api.GitSourceListed[]; owner: boolean; onChanged(): void }) {
+function Repositories({ ws, sources, owner, editor, onChanged }: { ws: string; sources: api.GitSourceListed[]; owner: boolean; editor: boolean; onChanged(): void }) {
   const [error, setError] = useState<string>();
+  const [openId, setOpenId] = useState<string>();
+  const opened = sources.find((s) => s.id === openId && s.attachedAt);
   const remove = (id: string) => api.removeSource(ws, id).then(() => { setError(undefined); onChanged(); }, (e) => setError(messageOf(e)));
   return (
     <>
@@ -442,7 +471,7 @@ function Repositories({ ws, sources, owner, onChanged }: { ws: string; sources: 
       <div className="table-wrap">
         <table aria-label="Repositories">
           <thead>
-            <tr><th>Folder</th><th>Repository</th><th>Last pull</th><th>Last error</th></tr>
+            <tr><th>Folder</th><th>Repository</th><th>Last pull</th><th>Last error</th><th>Details</th></tr>
           </thead>
           <tbody>
             {sources.map((s) => (
@@ -456,11 +485,24 @@ function Repositories({ ws, sources, owner, onChanged }: { ws: string; sources: 
                     {owner && !s.attachedAt && <> <button type="button" className="btn" aria-label={`Remove ${s.mount}`} onClick={() => void remove(s.id)}>Remove</button></>}
                   </td>
                 ) : <td>none</td>}
+                <td>
+                  {s.mount && s.attachedAt && (
+                    <button type="button" className="btn small" aria-label={`Details of ${s.mount}`} aria-expanded={s === opened} onClick={() => setOpenId(s === opened ? undefined : s.id)}>
+                      {s === opened ? "Hide" : "Show"}
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {opened && (
+        <section className="sub-card" aria-label={`Repository at ${opened.mount}`}>
+          <h3>At {opened.mount}</h3>
+          <AttachedSource key={opened.id} ws={ws} source={opened} at={opened} owner={owner} editor={editor} onChanged={onChanged} />
+        </section>
+      )}
     </>
   );
 }
@@ -472,6 +514,8 @@ export function SourcesScreen() {
   const git = useLoad(() => api.getSource(ws), [ws]);
   const sources = useLoad(() => api.listSources(ws), [ws]);
   const listed = sources.data?.sources ?? [];
+  const [adding, setAdding] = useState(false);
+  const rooted = Boolean(git.data?.source);
   const reloadGit = () => { git.reload(); sources.reload(); };
   const role = workspace.data?.role;
   const canEdit = atLeast(role, "editor");
@@ -498,12 +542,15 @@ export function SourcesScreen() {
           <div className="section-card-body">
             {sources.error && <p className="error small" role="alert">{sources.error}</p>}
             {sources.data && listed.length === 0 && <p className="muted">No git repository is attached to this workspace.</p>}
-            {listed.length > 0 && <Repositories ws={ws} sources={listed} owner={isOwner} onChanged={sources.reload} />}
+            {listed.length > 0 && <Repositories ws={ws} sources={listed} owner={isOwner} editor={canEdit} onChanged={sources.reload} />}
             {listed.some((s) => s.mount) && (git.data?.source || isOwner) && <h3>At the root</h3>}
             {git.error && <p className="error small" role="alert">{git.error}</p>}
             {git.data?.source && <AttachedSource ws={ws} source={git.data.source} owner={isOwner} editor={canEdit} onChanged={reloadGit} />}
             {workspace.data && !isOwner && <p className="muted small">Read-only: only owners of this workspace manage its git repository.</p>}
-            {isOwner && git.data && !git.data.source && <AttachForm ws={ws} deployKey={git.data.deployKey} onChanged={reloadGit} />}
+            {isOwner && rooted && !adding && <div><button type="button" className="btn" onClick={() => setAdding(true)}>Attach a repository at a folder</button></div>}
+            {isOwner && git.data && (!rooted || adding) && (
+              <AttachForm ws={ws} rooted={rooted} rootKey={git.data.deployKey} onKey={git.reload} onAttached={() => { setAdding(false); reloadGit(); }} />
+            )}
             {isOwner && <AttachListForm ws={ws} onChanged={sources.reload} />}
           </div>
         </section>

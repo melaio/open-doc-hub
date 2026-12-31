@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     pool: "forks",
-    poolOptions: { forks: { execArgv: ["--no-node-snapshot"] } },
+    execArgv: ["--no-node-snapshot"],
     testTimeout: 20_000,
   },
 });

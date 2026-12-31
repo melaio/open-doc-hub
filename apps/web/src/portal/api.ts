@@ -47,10 +47,13 @@ export async function setFolderEditors(ws: string, folder: string, groups: strin
   return (await send("PUT", folderEditorsUrl(ws, folder), { json: { groups } })).json() as Promise<FolderEditors>;
 }
 
+/** git: what became of its commit; removed: of the one that takes it out of its old repository (H14.6). */
+export interface GuideMoved { kind: "page" | "folder"; from: string; to: string; git?: GuideGit; removed?: GuideGit }
+
 // API-GUIDE-MOVE — renames or moves a page, or a folder and all it holds; its audience settings follow (US-H5.2). kind:
 // which of the two, when a page and a folder share the path (US-H7.2)
-export async function moveGuide(ws: string, from: string, to: string, kind?: "page" | "folder"): Promise<{ kind: "page" | "folder"; from: string; to: string }> {
-  return (await send("POST", `${guidesUrl(ws)}/move`, { json: { from, to, kind } })).json() as Promise<{ kind: "page" | "folder"; from: string; to: string }>;
+export async function moveGuide(ws: string, from: string, to: string, kind?: "page" | "folder"): Promise<GuideMoved> {
+  return (await send("POST", `${guidesUrl(ws)}/move`, { json: { from, to, kind } })).json() as Promise<GuideMoved>;
 }
 
 // API-GUIDE-CREATE — a new page, or a new folder with its index.md, in the folder `parent` ("" is the top); the hub names

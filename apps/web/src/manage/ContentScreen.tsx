@@ -45,7 +45,7 @@ const MarkdownEditor = lazy(() => import("./MarkdownEditor").then((m) => ({ defa
 const SAVE_FIRST = "Save or undo your changes to the open page first.";
 
 /** US-H7.7/AC4: the push error of a save that was committed but not pushed; undefined when it was pushed (or no repo). */
-const unpushed = (s: GuideSaved): string | undefined => (s.git && !s.git.pushed ? s.git.error ?? "the push failed" : undefined);
+const unpushed = (s: Pick<GuideSaved, "git">): string | undefined => (s.git && !s.git.pushed ? s.git.error ?? "the push failed" : undefined);
 
 /** US-H12.4/AC3: why the pages can't be edited here, and where they are. */
 function ReadOnlyNote({ url }: { url: string }) {
@@ -73,6 +73,8 @@ export function ContentScreen() {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  /** H14.6: why the last move isn't in its repositories yet. */
+  const [notPushed, setNotPushed] = useState<string>();
   const [audience, setAudience] = useState(false);
   /** UC-004/AC11: the folder whose editors the owner is choosing. */
   const [limiting, setLimiting] = useState<GuideNode>();
@@ -85,12 +87,15 @@ export function ContentScreen() {
   async function change(work: () => Promise<string | undefined>) {
     setBusy(true);
     setError(undefined);
+    setNotPushed(undefined);
     try {
       const open = await work();
       tree.reload();
       if (open !== undefined) navigate(contentUrl(ws, open));
     } catch (e) {
       setError(messageOf(e));
+      // H14.6: a move that stopped half-way left the page at both paths.
+      tree.reload();
     } finally {
       setBusy(false);
     }
@@ -109,7 +114,8 @@ export function ContentScreen() {
     if (to === node.path) return;
     if (dirty && isOpen(node)) return setError(SAVE_FIRST);
     void change(async () => {
-      await moveGuide(ws, node.path, to, node.kind === "page" ? "page" : "folder");
+      const moved = await moveGuide(ws, node.path, to, node.kind === "page" ? "page" : "folder");
+      setNotPushed(unpushed(moved) ?? unpushed({ git: moved.removed }));
       return isOpen(node) ? `${to}${path.slice(node.path.length)}` : undefined;
     });
   }
@@ -156,6 +162,7 @@ export function ContentScreen() {
       {audience && <AudienceDialog ws={ws} target={{ guides: "all" }} title="all guides" onClose={() => setAudience(false)} onSaved={tree.reload} />}
       {readOnly && <ReadOnlyNote url={readOnly.url} />}
       {[workspace.error, tree.error, error].map((e, i) => e && <p key={i} className="error" role="alert">{e}</p>)}
+      {notPushed && <p className="muted" role="status">Moved in the hub but not pushed to the repository: {notPushed}. It is pushed on the next pull or save.</p>}
       <div className="content">
         <div className="tree-panel">
           <div className="tree-panel-head">

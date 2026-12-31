@@ -516,13 +516,22 @@ export interface GitSource {
   /** US-H12.4: the guides are changed in the repository only. */
   readOnly: boolean;
 }
-export interface GitSourceInput { url: string; branch?: string; folder?: string; credential: GitCredential; token?: string; confirm?: boolean; readOnly?: boolean }
+export interface GitSourceInput { url: string; branch?: string; folder?: string; credential: GitCredential; token?: string; confirm?: boolean; readOnly?: boolean;
+  /** H14.2: the guide folder it is shown at; none for the root. */
+  mount?: string;
+  confirmAudience?: boolean;
+}
+/** One repository's address: the one with the id, else the one at the root. */
+const sourceUrl = (ws: string, id?: string): string => (id ? `${wsUrl(ws)}/sources/${enc(id)}` : `${wsUrl(ws)}/source`);
+/** Where a repository is attached: at a folder, else at the root. */
+const attachUrl = (ws: string, mount?: string): string => `${wsUrl(ws)}/${mount ? "sources" : "source"}`;
 
 // API-SOURCE-GET — the attached repository, and the public half of a generated deploy key
 export const getSource = (ws: string): Promise<{ source: GitSource | null; deployKey: string | null }> => json(send("GET", `${wsUrl(ws)}/source`));
 
-/** API-SOURCE-LIST: mount is the guide folder it is shown at, "" for the root; attachedAt null: its clone failed (lastError). */
-export interface GitSourceListed extends GitSource { id: string; mount: string }
+/** API-SOURCE-LIST: mount is the guide folder it is shown at, "" for the root; attachedAt null: its clone failed (lastError);
+ * onDetach: whether a detach keeps its pages or moves them to the trash. */
+export interface GitSourceListed extends GitSource { id: string; mount: string; onDetach: "keep" | "trash" }
 
 // API-SOURCE-LIST — every repository attached to the workspace, in the order of their folders
 export const listSources = (ws: string): Promise<{ sources: GitSourceListed[] }> => json(send("GET", `${wsUrl(ws)}/sources`));
@@ -533,23 +542,26 @@ export interface GitSourceList { parent: string; token?: string; branch?: string
 export const attachSources = (ws: string, list: GitSourceList): Promise<{ results: { url: string; mount?: string; error?: string }[] }> =>
   json(send("POST", `${wsUrl(ws)}/sources/many`, { json: list }));
 
-// API-SOURCE-DELETE — of one repository by its id
-export async function removeSource(ws: string, id: string): Promise<void> {
-  await send("DELETE", `${wsUrl(ws)}/sources/${enc(id)}`);
+// API-SOURCE-DELETE — of one repository by its id; confirm: its pages may go to the trash
+export async function removeSource(ws: string, id: string, confirm = false): Promise<void> {
+  await send("DELETE", `${sourceUrl(ws, id)}${confirm ? "?confirm=true" : ""}`);
 }
 
 // API-SOURCE-KEY — a new SSH deploy key; its public half
-export const newDeployKey = (ws: string): Promise<{ publicKey: string }> => json(send("POST", `${wsUrl(ws)}/source/key`));
+export const newDeployKey = (ws: string, mount?: string): Promise<{ publicKey: string }> =>
+  json(send("POST", `${attachUrl(ws, mount)}/key`, mount ? { json: { mount } } : undefined));
 
 // API-SOURCE-TEST — checks access; the branch and its head commit
 export const testSource = (ws: string, input: GitSourceInput): Promise<{ branch: string; defaultBranch: string | null; head: string }> =>
-  json(send("POST", `${wsUrl(ws)}/source/test`, { json: input }));
+  json(send("POST", `${attachUrl(ws, input.mount)}/test`, { json: input }));
 
-// API-SOURCE-SET — clones the repository into the guides folder; 409 with { pages, files } until confirm
-export const setSource = (ws: string, input: GitSourceInput): Promise<GitSource> => json(send("PUT", `${wsUrl(ws)}/source`, { json: input }));
+// API-SOURCE-SET — clones the repository into its folder; 409 with { pages, files } until confirm, with { audience } until
+// confirmAudience
+export const setSource = (ws: string, input: GitSourceInput): Promise<GitSource> => json(send("PUT", attachUrl(ws, input.mount), { json: input }));
 
 // API-SOURCE-SET — US-H12.4: the attached repository read only in the hub, or not; 409 with { unpushed } while commits wait
-export const setSourceReadOnly = (ws: string, readOnly: boolean): Promise<GitSource> => json(send("PUT", `${wsUrl(ws)}/source`, { json: { readOnly } }));
+export const setSourceReadOnly = (ws: string, readOnly: boolean, mount?: string): Promise<GitSource> =>
+  json(send("PUT", attachUrl(ws, mount), { json: { readOnly, ...(mount ? { mount } : {}) } }));
 
 // API-SOURCE-DELETE — detaches it; the files stay as plain guides
 export async function deleteSource(ws: string): Promise<void> {
@@ -565,13 +577,13 @@ export interface SyncEvent { at: string; kind: SyncKind; result: SyncResult; com
 export interface PullAnswer { result: Exclude<SyncResult, "failed">; head: string; changed: string[]; source: GitSource }
 
 // API-SOURCE-PULL — pulls the branch now; a failed pull answers its error
-export const pullSource = (ws: string): Promise<PullAnswer> => json(send("POST", `${wsUrl(ws)}/source/pull`));
+export const pullSource = (ws: string, id?: string): Promise<PullAnswer> => json(send("POST", `${sourceUrl(ws, id)}/pull`));
 
 // API-SOURCE-WEBHOOK-GET — the webhook's path and secret (owners)
-export const getWebhook = (ws: string): Promise<{ path: string; secret: string }> => json(send("GET", `${wsUrl(ws)}/source/webhook`));
+export const getWebhook = (ws: string, id?: string): Promise<{ path: string; secret: string }> => json(send("GET", `${sourceUrl(ws, id)}/webhook`));
 
 // API-SOURCE-EVENTS — the last 20 sync events, newest first
-export const getSyncEvents = (ws: string): Promise<{ events: SyncEvent[] }> => json(send("GET", `${wsUrl(ws)}/source/events`));
+export const getSyncEvents = (ws: string, id?: string): Promise<{ events: SyncEvent[] }> => json(send("GET", `${sourceUrl(ws, id)}/events`));
 
 // Spec repositories (US-H11.2)
 

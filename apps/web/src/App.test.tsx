@@ -1,5 +1,6 @@
 // US-H7.1 — the app's routes against a mocked hub (fetch): the management screens' old URLs open the shell (AC2); the
 // workspace list and the portal header link it for members, and the public portal stays as it was (AC5).
+import { readFileSync } from "node:fs";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,6 +76,19 @@ describe("US-H7.1 routes", () => {
     expect(await screen.findByRole("link", { name: "Manage w" })).toHaveAttribute("href", "/w/w/manage");
     expect(screen.getByRole("link", { name: "Manage v" })).toHaveAttribute("href", "/w/v/manage");
     expect(screen.queryByRole("link", { name: "Manage docs" })).toBeNull();
+  });
+
+  it("US-H7.8/AC4: a card of SCR-WORKSPACE-LIST links its Docs, Manage and Settings, and the whole card opens the docs", async () => {
+    open("/");
+    expect(await screen.findByRole("link", { name: "Docs of w" })).toHaveAttribute("href", "/w/w/guides");
+    expect(screen.getByRole("link", { name: "Manage w" })).toHaveAttribute("href", "/w/w/manage");
+    expect(screen.getByRole("link", { name: "Settings of w" })).toHaveAttribute("href", "/w/w/manage/settings");
+    expect(screen.queryByRole("link", { name: "Settings of docs" })).toBeNull();
+    // The name's link covers its card.
+    const name = screen.getByRole("link", { name: "w" });
+    expect(name).toHaveAttribute("href", "/w/w/guides");
+    expect(name.closest("li")).toHaveClass("ws-card");
+    expect(readFileSync("src/styles.css", "utf8")).toMatch(/\.ws-name::after\s*\{[^}]*inset: 0/);
   });
 
   it.each([["viewer", true], ["editor", true], ["owner", true], ["reader", false]] as const)("AC5: the portal header for a %s links the shell: %s", async (role, linked) => {

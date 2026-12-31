@@ -8,6 +8,6 @@ export default defineConfig({
     testTimeout: 20_000,
     hookTimeout: 20_000,
     pool: "forks",
-    poolOptions: { forks: { execArgv: ["--no-node-snapshot"] } },
+    execArgv: ["--no-node-snapshot"],
   },
 });

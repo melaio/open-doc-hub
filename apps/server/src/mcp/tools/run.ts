@@ -31,7 +31,7 @@ const stepOf = (s: StepRun) => ({
   ...(s.res ? { response: responseOf(s.res) } : {}),
 });
 
-const ROWS = z.array(z.record(z.unknown())).optional();
+const ROWS = z.array(z.record(z.string(), z.unknown())).optional();
 
 export function runTools(deps: RunDeps): Tool[] {
   return [
@@ -49,8 +49,8 @@ export function runTools(deps: RunDeps): Tool[] {
           url: z.string().optional(),
           params: ROWS,
           headers: ROWS,
-          body: z.record(z.unknown()).optional(),
-          auth: z.record(z.unknown()).optional(),
+          body: z.record(z.string(), z.unknown()).optional(),
+          auth: z.record(z.string(), z.unknown()).optional(),
         }).strict().optional().describe("For a request notebook: fields that replace the notebook's own for this run only, in the format notebook_format describes; nothing is saved"),
       },
       target: (a) => `${a.collection}/${a.notebook}`,
