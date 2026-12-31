@@ -1,6 +1,8 @@
 // US-H7.6/AC6 — SCR-MANAGE-SOURCES with a git repository attached, against a mocked hub (fetch): the webhook's URL and
 // secret to copy (owners only, API-SOURCE-WEBHOOK-GET), the Pull now button (editors and owners, API-SOURCE-PULL), a failed
-// pull's error (AC5) and the last 20 sync events (API-SOURCE-EVENTS). US-H12.4/AC1: "Read only in the hub" (API-SOURCE-SET).
+// pull's error (AC5) and the last 20 sync events (API-SOURCE-EVENTS). H14.7 (UC-002/AC13): every repository of the
+// workspace in a table (API-SOURCE-LIST), the failing one marked. H14.8 (UC-002/AC3): a pasted list (API-SOURCE-SET-MANY).
+// US-H12.4/AC1: "Read only in the hub" (API-SOURCE-SET).
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -14,9 +16,18 @@ const NEW_HEAD = "fedcba9876543210fedcba9876543210fedcba98";
 const HOOK_PATH = "/api/workspaces/w/source/webhook";
 const KINDS = ["schedule", "webhook", "manual", "attach"] as const;
 
+/** One source of API-SOURCE-LIST. */
+type Listed = GitSource & { id: string; mount: string; onDetach: "keep" | "trash" };
+
 let role: Access;
 let asked: string[];
+/** The body of the last API-SOURCE-SET-MANY, and its answer. */
+let sent: unknown;
+let many: { url: string; mount?: string; error?: string }[];
+/** The repository at the root. */
 let source: GitSource | null;
+/** What API-SOURCE-LIST answers; by default only the root's. */
+let listed: Listed[] | undefined;
 /** API-SOURCE-SET: the bodies sent, and an error it answers instead of storing them. */
 let sets: Partial<GitSource>[];
 let refusal: string | undefined;
@@ -30,6 +41,7 @@ const sourceOf = (patch: Partial<GitSource> = {}): GitSource => ({
   readOnly: false,
   ...patch,
 });
+const listedAt = (mount: string, patch: Partial<GitSource> = {}): Listed => ({ ...sourceOf(patch), id: mount ? `id-${mount.replaceAll("/", "-")}` : "id-root", mount, onDetach: "keep" });
 /** 20 events, newest first; the second one failed. */
 const twenty = (): SyncEvent[] => Array.from({ length: 20 }, (_, i) => ({
   at: new Date(Date.UTC(2026, 11, 19, 10, 0, 0) - i * 60_000).toISOString(),
@@ -44,6 +56,14 @@ async function hub(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
   const method = init?.method ?? "GET";
   asked.push(`${method} ${pathname}`);
   if (method === "POST" && pathname === "/api/workspaces/w/source/pull") return reply(pullAnswer.status, pullAnswer.body);
+  if (method === "POST" && pathname === "/api/workspaces/w/sources/many") {
+    sent = JSON.parse(String(init?.body));
+    return reply(202, { results: many });
+  }
+  if (method === "DELETE" && pathname.startsWith("/api/workspaces/w/sources/")) {
+    listed = listed?.filter((s) => !pathname.endsWith(`/${s.id}`));
+    return new Response(null, { status: 204 });
+  }
   if (method === "PUT" && pathname === "/api/workspaces/w/source") {
     const body = JSON.parse(String(init?.body)) as Partial<GitSource>;
     sets.push(body);
@@ -57,6 +77,7 @@ async function hub(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
     "/api/workspaces": { workspaces: [{ name: "w", createdAt: "", role }] },
     "/api/workspaces/w/collections": { collections: [] },
     "/api/workspaces/w/source": { source, deployKey: null },
+    "/api/workspaces/w/sources": { sources: listed ?? (source ? [{ ...source, id: "id-root", mount: "", onDetach: "keep" }] : []) },
     "/api/workspaces/w/source/events": { events },
     "/api/trash": { items: [] },
     "/api/notifications": { unread: 0, notifications: [] },
@@ -68,11 +89,17 @@ const open = () => render(<MemoryRouter initialEntries={["/w/w/manage/sources"]}
 const repoSection = () => screen.findByRole("region", { name: "Git repository" });
 const eventRows = async () => within(await screen.findByRole("table", { name: "Sync events" })).getAllByRole("row").slice(1);
 const cells = (row: HTMLElement) => within(row).getAllByRole("cell").map((c) => c.textContent);
+const repositories = () => screen.findByRole("table", { name: "Repositories" });
+/** The table's rows without its header, and the text of a row's cell under a column. */
+const bodyRows = (table: HTMLElement) => within(table).queryAllByRole("row").slice(1);
+const cellOf = (table: HTMLElement, row: HTMLElement, column: string) =>
+  cells(row)[within(table).getAllByRole("columnheader").findIndex((h) => h.textContent === column)];
 
 beforeEach(() => {
   role = "owner";
   asked = [];
   source = sourceOf();
+  listed = undefined;
   sets = [];
   refusal = undefined;
   events = twenty();
@@ -156,6 +183,89 @@ describe("US-H7.6/AC6 SCR-MANAGE-SOURCES", () => {
     expect(await within(section).findByRole("alert")).toHaveTextContent(error);
     await waitFor(() => expect(screen.getByLabelText("Attached repository")).toHaveTextContent(`Last error${error}`));
     await waitFor(async () => expect(cells((await eventRows())[0]!)[3]).toBe(`Failed: ${error}`));
+  });
+});
+
+describe("H14.7 SCR-MANAGE-SOURCES with several repositories", () => {
+  const BILLING = "https://git.example.test/acme/billing.git";
+  const SEARCH = "https://git.example.test/acme/search.git";
+  const ERROR = "the remote can't be reached";
+
+  it("UC-002/AC13 a member sees a row per repository with its folder, address, last pull and last error, and the failing one stands out", async () => {
+    role = "viewer";
+    const root = listedAt("");
+    const billing = listedAt("services/billing", { url: BILLING, lastPullAt: "2026-12-18T08:30:00.000Z", lastError: ERROR });
+    const search = listedAt("services/search", { url: SEARCH, lastPullAt: null });
+    listed = [root, billing, search];
+    open();
+    const table = await repositories();
+    const rows = bodyRows(table);
+    expect(rows).toHaveLength(3);
+    const column = (name: string) => rows.map((r) => cellOf(table, r, name));
+    expect(column("Folder")).toEqual(["the root", "services/billing", "services/search"]);
+    expect(column("Repository")).toEqual([root.url, BILLING, SEARCH]);
+    expect(column("Last pull")).toEqual([new Date(root.lastPullAt!).toLocaleString(), new Date(billing.lastPullAt!).toLocaleString(), "never"]);
+    expect(cellOf(table, rows[0]!, "Last error")).toBe("none");
+    expect(cellOf(table, rows[1]!, "Last error")).toContain(ERROR);
+    expect(cellOf(table, rows[2]!, "Last error")).toBe("none");
+    // It stands out in words, not only by a colour, and it is the only one that does.
+    expect(rows.map((r) => within(r).queryAllByText("Failing").length)).toEqual([0, 1, 0]);
+  });
+
+  it("UC-002/AC13 with none at the root, the repositories in folders are listed too", async () => {
+    role = "viewer";
+    source = null;
+    listed = [listedAt("services/billing", { url: BILLING, lastError: ERROR }), listedAt("services/search", { url: SEARCH })];
+    open();
+    const table = await repositories();
+    const rows = bodyRows(table);
+    expect(rows.map((r) => cellOf(table, r, "Folder"))).toEqual(["services/billing", "services/search"]);
+    expect(rows.map((r) => within(r).queryAllByText("Failing").length)).toEqual([1, 0]);
+    expect(screen.queryByText("No git repository is attached to this workspace.")).toBeNull();
+  });
+});
+
+
+describe("H14.8 SCR-MANAGE-SOURCES, a list of repositories", () => {
+  const url = (name: string) => `https://git.example.test/acme/${name}.git`;
+
+  it("UC-002/AC3 an owner pastes a list with a shared token and sees for each one where it goes or why it is refused", async () => {
+    const user = userEvent.setup();
+    source = null;
+    listed = [];
+    many = [{ url: url("billing"), mount: "services/billing" }, { url: url("wrong"), error: "git: repository not found" }];
+    open();
+    const form = await screen.findByRole("form", { name: "Attach a list of repositories" });
+    await user.type(within(form).getByLabelText(/^Addresses/), `${url("billing")}\n${url("wrong")}\n`);
+    await user.type(within(form).getByLabelText("Parent folder"), "services");
+    await user.type(within(form).getByLabelText("Shared token"), "glpat-1");
+    await user.click(within(form).getByRole("button", { name: "Attach the list" }));
+    const items = within(await within(form).findByRole("list", { name: "Results" })).getAllByRole("listitem").map((i) => i.textContent);
+    expect(items).toEqual([expect.stringContaining("services/billing"), expect.stringContaining("git: repository not found")]);
+    expect(sent).toEqual({ parent: "services", token: "glpat-1", urls: [url("billing"), url("wrong")] });
+    listed = [listedAt("services/billing", { url: url("billing") })];
+    await user.click(within(form).getByRole("button", { name: "Refresh the repositories" }));
+    expect(bodyRows(await repositories())).toHaveLength(1);
+  });
+
+  it("UC-002/1a an owner removes a repository whose clone failed; a viewer has neither that nor the form", async () => {
+    const user = userEvent.setup();
+    const failed = listedAt("services/big", { url: url("big"), lastPullAt: null, lastError: "over HUB_GIT_MAX_MB", attachedAt: null });
+    listed = [listedAt("services/billing", { lastError: "can't be reached" }), failed];
+    role = "viewer";
+    const first = open();
+    await repositories();
+    expect(await screen.findByText(/Read-only: only owners/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+    expect(screen.queryByRole("form", { name: "Attach a list of repositories" })).toBeNull();
+    first.unmount();
+
+    role = "owner";
+    open();
+    await user.click(await screen.findByRole("button", { name: "Remove services/big" }));
+    expect(asked).toContain(`DELETE /api/workspaces/w/sources/${failed.id}`);
+    await waitFor(async () => expect(bodyRows(await repositories())).toHaveLength(1));
+    expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 });
 

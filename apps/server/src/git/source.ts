@@ -1,43 +1,50 @@
 // US-H7.5: a workspace's git source (SCR-MANAGE-SOURCES; API-SOURCE-GET, API-SOURCE-KEY, API-SOURCE-TEST, API-SOURCE-SET,
 // API-SOURCE-DELETE). An owner attaches a repo: the hub clones its branch into the workspace's guides folder, and
 // GuideStore reads the docs from its optional folder. The token or SSH deploy key is sealed by SecretService (AC3); git
-// runs through ./run with the guards of spec H7's NFR "Git safety" (AC4); the git work of a workspace runs one at a time
-// (NFR "One writer"). US-H7.6: API-SOURCE-PULL fetches and fast-forwards the branch through the same per-workspace
+// runs through ./run with the guards of spec H7's NFR "Git safety" (AC4); the git work of a repository runs one at a time
+// (NFR "One writer"). US-H7.6: API-SOURCE-PULL fetches and fast-forwards the branch through the same per-repository
 // queue (./queue), rebasing the hub's unpushed commits when it can't fast-forward; API-SOURCE-WEBHOOK queues a pull on a
 // signed push event; API-SOURCE-WEBHOOK-GET answers its secret; API-SOURCE-EVENTS the last 20 sync events.
 // US-H7.7: each guide write is a commit by the hub user, pushed to the branch in the same turn of the queue; a push the
 // remote refuses as non-fast-forward is rebased and pushed again, a conflict answers 409 with both texts, and any other
 // failure keeps the commit for the next pull or save. Never a force push.
-// US-H12.4: a source may be read only in the hub: every guide write then answers 409 with the repository to edit instead.
+// H14.2: a workspace has at most one source at the root of its guides, in its guides folder, and others at folders (their
+// mounts), each cloned beside it in sources/<source id>; no mount is inside another one's folder. H14.4: a page's write is
+// committed and pushed in the repository it is shown from, and in no other (UC-003/RULE-01). H14.5: each source is pulled on
+// its own, by its button, its webhook or the schedule, and none waits for another one's host (UC-003/RULE-02). H14.8: a list
+// of them is attached at once, each at a folder named after it; the clones run after the answer.
+// US-H12.4: a source may be read only in the hub: every guide write in it then answers 409 with the repository to edit instead.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { promises as dns } from "node:dns";
-import { appendFile, mkdir, readdir, realpath, rename, rm, stat } from "node:fs/promises";
+import { appendFile, cp, mkdir, readdir, realpath, rename, rm, stat } from "node:fs/promises";
 import { isIP } from "node:net";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { NetGuard, type Resolver } from "@beepost-hub/runner";
 import { DEFAULT_GIT_MAX_MB, DEFAULT_GIT_PULL_INTERVAL } from "../config";
 import type { Database, Tables } from "../db";
 import type { SecretService } from "../secrets/service";
 import { HubError } from "../storage/errors";
-import { exists, readIfExists, versionOf } from "../storage/files";
-import { pagesOf, type GitChange, type GitResult, type GuideStore } from "../storage/guides";
-import { checkName, GUIDES_DIR, isGuideName } from "../storage/paths";
-import { GitQueue } from "./queue";
+import { exists, Locks, readIfExists, versionOf } from "../storage/files";
+import { shownAt, type GitChange, type GitResult, type GuideStore, type Mount } from "../storage/guides";
+import { checkName, GUIDES_DIR, isGuideName, isUnder, SOURCES_DIR } from "../storage/paths";
+import { GitQueue, Slots } from "./queue";
 import { dirBytes, newDeployKey, runGit, tooBig, type GitAuth } from "./run";
 
 export type CredentialKind = "none" | "token" | "ssh";
 const CREDENTIALS: readonly CredentialKind[] = ["none", "token", "ssh"];
 /** ODF tool state in the guides folder (storage/guides.ts editors), never committed: listed in .git/info/exclude. */
 export const HUB_STATE = ".beepost-hub";
-/** Per workspace id: its SSH known hosts and the clone in progress, outside every workspace's folder. */
+/** Outside every workspace's folder: per workspace id its root's SSH known hosts, per id of a source at a folder that one's, and the clones in progress. */
 const STATE_DIR = ".git-sources";
 const MB = 1024 * 1024;
 /** US-H7.7/AC1: the hub commits (and rebases) as itself; a hub user is the author. */
 const HUB_COMMITTER = ["-c", "user.name=Beepost Hub", "-c", "user.email=hub@beepost-hub.invalid"];
 
-type Row = Tables["gitSources"]["$inferSelect"];
+type Row = Tables["docsSources"]["$inferSelect"];
+/** H14.1: the mount of the source at the root of the guides. */
+const ROOT = "";
 
 /** AC3 (API-SOURCE-GET): never a token or a private key. */
 export interface SourceView {
@@ -51,15 +58,24 @@ export interface SourceView {
   lastPushAt: string | null;
   head: string | null;
   lastError: string | null;
+  /** H14.5 (UC-003/E4): the root's repository has pages in a folder where another one is shown; it names the folder. */
+  warning: string | null;
   attachedAt: string | null;
   attachedBy: string | null;
   /** US-H12.4: the guides are changed in the repository only. */
   readOnly: boolean;
 }
+/**
+ * H14.3 (API-SOURCE-LIST): onDetach: a detach keeps its pages as the workspace's own, or moves them to the trash (UC-002/3a).
+ * H14.8: a repository of a list whose clone failed is there too: attachedAt null, and lastError says why.
+ */
+export interface SourceListed extends SourceView { id: string; mount: string; onDetach: "keep" | "trash" }
 /** source: the attached repo, null while there is none; deployKey: the public half of the generated key, if any. */
 export interface SourceAnswer { source: SourceView | null; deployKey: string | null }
 /** AC1 (API-SOURCE-TEST): the branch tested (the remote's default when none was given) and its head commit. */
 export interface TestAnswer { branch: string; defaultBranch: string | null; head: string }
+/** H14.8 (API-SOURCE-SET-MANY): each address in the order given, with the folder it is shown at or why it isn't attached. */
+export interface ManyAnswer { results: ({ url: string; mount: string } | { url: string; error: string })[] }
 /**
  * US-H7.6/AC1 (API-SOURCE-PULL): changed: the guide paths of the pages the pull changed, added or removed; AC5: rebased,
  * the hub's unpushed commits replayed on the remote's branch.
@@ -73,6 +89,12 @@ export type SyncKind = "attach" | "manual" | "webhook" | "schedule";
 export interface SyncEvent { at: string; kind: SyncKind; result: PullAnswer["result"] | "failed"; commit: string | null; error: string | null }
 /** AC6: how many sync events a workspace keeps. */
 export const SYNC_EVENTS = 20;
+/** H14.5: how many scheduled pulls run at once. */
+const SCHEDULED_PULLS = 4;
+/** H14.8 (API-SOURCE-SET-MANY): how many addresses a list has at most, how many are checked and how many cloned at once. */
+const MANY_MAX = 100;
+const MANY_CHECKS = 10;
+const MANY_CLONES = 4;
 
 export interface GitOptions {
   /** HUB_GIT_ALLOW_PRIVATE=1: a host may resolve to a private or loopback address. */
@@ -88,15 +110,20 @@ export interface GitOptions {
 }
 
 export interface SourceHooks {
-  /** A page of the guides folder to the trash (routes/guides.ts trashGuide), before the clone takes its place. */
-  trashPage(ws: string, path: string, version: string, user: string): Promise<void>;
+  /**
+   * A page of the guides folder to the trash (routes/guides.ts trashGuide), before the clone takes its place; `detach`: a
+   * page of a repository attached at a folder, before its clone goes (H14.3).
+   */
+  trashPage(ws: string, path: string, version: string, user: string, detach?: boolean): Promise<void>;
+  /** H14.2: who beyond the members reads what is shown at guide folder `folder`; undefined: nobody. */
+  sharedAt(ws: string, folder: string): Promise<{ audience: "groups" | "public"; groups: string[] } | undefined>;
   /** The guides folder was replaced (attached or detached): the search index is rebuilt. */
   changed(): Promise<void>;
   /** US-H7.6/AC1: a pull changed these pages (guide paths): the search index refreshes them alone. */
   pulled(ws: string, pages: string[]): Promise<void>;
 }
 
-interface Input { url: string; host: string; branch?: string; folder: string | null; credential: CredentialKind; token?: string; confirm: boolean; readOnly?: boolean }
+interface Input { url: string; host: string; branch?: string; folder: string | null; credential: CredentialKind; token?: string; confirm: boolean; confirmAudience?: boolean; readOnly?: boolean }
 
 const now = () => new Date().toISOString();
 const bare = (host: string): string => host.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
@@ -142,16 +169,19 @@ function branchOf(value: unknown): string | undefined {
 }
 
 /** The docs folder in the repo, `/`-separated (`docs/` → `docs`); null: the whole repo. */
-function folderOf(value: unknown): string | null {
+function folderOf(value: unknown, what = "folder", where = "the repository"): string | null {
   if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string") throw new HubError(400, "folder is a path in the repository");
+  if (typeof value !== "string") throw new HubError(400, `${what} is a path in ${where}`);
   const parts = value.split("/").filter((p) => p !== "");
   if (!parts.length) return null;
   if (value.length > 1024 || !parts.every(isGuideName) || parts.includes("node_modules")) {
-    throw new HubError(400, "folder is /-separated names in the repository, none starting with '.'");
+    throw new HubError(400, `${what} is /-separated names in ${where}, none starting with '.'`);
   }
   return parts.join("/");
 }
+
+/** H14.2: the guide folder a repository is shown at, in NFC as guide paths are; ROOT for none. */
+const mountOf = (value: unknown): string => (folderOf(value, "mount", "the guides") ?? ROOT).normalize("NFC");
 
 /** The remote and its credential, as API-SOURCE-SET and API-SPECREPO-ADD (US-H11.2) take them. */
 export function remoteInputOf(body: unknown): Pick<Input, "url" | "host" | "credential" | "token"> {
@@ -171,6 +201,9 @@ export function remoteInputOf(body: unknown): Pick<Input, "url" | "host" | "cred
   return { url: remote.url, host: remote.host, credential: kind, token };
 }
 
+/** H14.8: the name of the repository at `url`: the last part of its path, without .git. */
+const repoNameOf = (url: string): string => url.replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/\.git$/i, "").split(/[/:]/).pop() ?? "";
+
 /** US-H12.4/AC1: absent is false, editable in the hub. */
 function readOnlyOf(value: unknown): boolean {
   if (value === undefined || value === null) return false;
@@ -181,10 +214,10 @@ function readOnlyOf(value: unknown): boolean {
 function inputOf(body: unknown): Input {
   const remote = remoteInputOf(body);
   const b = body as Record<string, unknown>;
-  return { ...remote, branch: branchOf(b.branch), folder: folderOf(b.folder), confirm: b.confirm === true, readOnly: readOnlyOf(b.readOnly) };
+  return { ...remote, branch: branchOf(b.branch), folder: folderOf(b.folder), confirm: b.confirm === true, confirmAudience: b.confirmAudience === true, readOnly: readOnlyOf(b.readOnly) };
 }
 
-const viewOf = (r: Row): SourceView => ({
+const viewOf = (r: Row): Omit<SourceView, "warning"> => ({
   url: r.url,
   branch: r.branch,
   folder: r.folder ?? null,
@@ -199,6 +232,13 @@ const viewOf = (r: Row): SourceView => ({
   readOnly: r.readOnly === 1,
 });
 
+/** H14.5 (UC-003/RULE-02): the queue of the git work of the source at `mount` of workspace `id`. */
+const queueOf = (id: string, mount: string): string => `git:${id}:${mount}`;
+/** H14.2: a source's clone, in its workspace's folder. */
+const cloneOf = (s: Pick<Row, "id" | "mount">): string => (s.mount === ROOT ? GUIDES_DIR : `${SOURCES_DIR}/${s.id}`);
+/** Its folder in STATE_DIR: the root's is named after the workspace, as before H14. */
+const stateOf = (s: Pick<Row, "id" | "workspaceId" | "mount">): string => (s.mount === ROOT ? s.workspaceId : s.id);
+
 const isDir = (abs: string): Promise<boolean> => stat(abs).then((s) => s.isDirectory(), () => false);
 
 /** The files under `dir`, hidden ones (.git, .beepost-hub) left out. */
@@ -212,13 +252,26 @@ async function countFiles(dir: string): Promise<number> {
   return n;
 }
 
-const noSource = () => new HubError(404, "no git repository is attached to this workspace");
-/** US-H12.4/AC2: a guide write on a read-only source. */
-const readOnlySource = (url: string) =>
-  new HubError(409, `this workspace's guides are read only in the hub: change them in the repository ${url} instead`, { repository: url });
+/** H14.5: whether `dir` has a page at any depth, hidden files left out. */
+async function hasPages(dir: string): Promise<boolean> {
+  for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    if (e.name.startsWith(".")) continue;
+    if (e.isDirectory() ? await hasPages(join(dir, e.name)) : /\.md$/i.test(e.name)) return true;
+  }
+  return false;
+}
+
+/** H14.4: the repository a write was for is no longer there. */
+const detached = (mount: string) => new HubError(409, `the git repository at ${mount} was detached meanwhile: nothing was changed`);
+const noSource = (id?: string) => new HubError(404, `no git repository ${id === undefined ? "" : `${id} `}is attached to this workspace`);
+/** US-H12.4/AC2: a guide write in read-only source `s`. */
+const readOnlySource = ({ mount, url }: Pick<Row, "mount" | "url">) => new HubError(
+  409, `${mount === ROOT ? "this workspace's guides" : `the guides at ${mount}`} are read only in the hub: change them in the repository ${url} instead`, { repository: url },
+);
 export const newSecret = (): string => randomBytes(32).toString("hex");
-/** US-H7.6/AC2: where a git host sends the workspace's push events (API-SOURCE-WEBHOOK). */
-export const webhookPath = (ws: string): string => `/api/workspaces/${encodeURIComponent(ws)}/source/webhook`;
+/** US-H7.6/AC2: where a git host sends the push events of `source` (API-SOURCE-WEBHOOK); the root's address is the one from before H14. */
+const webhookPath = (ws: string, source: Pick<Row, "id" | "mount">): string =>
+  `/api/workspaces/${encodeURIComponent(ws)}/${source.mount === ROOT ? "source" : `sources/${source.id}`}/webhook`;
 /** Compares two texts in a time that doesn't tell where they differ. */
 const same = (a: string, b: string): boolean =>
   timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
@@ -291,24 +344,37 @@ function pagesIn(files: string[], folder: string | null): string[] {
 }
 
 export class GitSources {
-  /** NFR "One writer": the git work of a workspace, one job at a time (US-H7.6). */
+  /** NFR "One writer": the git work of a repository, one job at a time (US-H7.6); its keys: queueOf. */
   private readonly queue = new GitQueue();
+  /**
+   * H14.5: short work on this machine alone that two repositories may not do at once, never a call to a git host: putting a
+   * clone in place or taking it away, per workspace, and refreshing the search index. Taken inside a queue's job, never around one.
+   */
+  private readonly locks = new Locks();
   /** Only classifies addresses: no HUB_RUN_ALLOW here, HUB_GIT_ALLOW_PRIVATE lets every private one through. */
   private readonly guard = new NetGuard();
   private readonly maxMb: number;
   /** US-H7.6/AC3: the schedule's timer, while it runs. */
   private timer: NodeJS.Timeout | undefined;
-  /** US-H7.7: the queue key of the write job running here, so a write made inside it doesn't wait for itself. */
-  private readonly inQueue = new AsyncLocalStorage<string>();
+  /** US-H7.7: the queue keys the write job running here holds (H14.6: two in a move), so a write made inside it doesn't wait for itself. */
+  private readonly inQueue = new AsyncLocalStorage<readonly string[]>();
+  /** H14.5: the queues with a scheduled pull waiting or running, and the slots those pulls take. */
+  private readonly scheduled = new Set<string>();
+  private readonly slots = new Slots(SCHEDULED_PULLS);
+  /** H14.8: the attaches of the lists that still wait or run, and the slots they take; closing: those waiting don't start. */
+  private readonly attaching = new Set<Promise<void>>();
+  private readonly clones = new Slots(MANY_CLONES);
+  private closing = false;
 
   constructor(
     readonly database: Database, readonly dataDir: string, readonly secrets: SecretService, readonly guides: GuideStore,
     readonly opts: GitOptions, readonly hooks: SourceHooks,
   ) {
     this.maxMb = opts.maxMb ?? DEFAULT_GIT_MAX_MB;
-    guides.docsFolder = (ws) => this.docsFolder(ws);
-    // US-H7.6/AC4: guide writes wait in the workspace's git queue.
-    guides.gitWork = (ws, task, change) => this.writing(ws, task, change);
+    guides.mounts = (ws) => this.mounts(ws);
+    // US-H7.6/AC4: guide writes wait in their repository's git queue.
+    guides.gitWork = (ws, mount, task, change) => this.writing(ws, mount, task, change);
+    guides.gitBoth = (ws, mounts, task) => this.holding(ws, mounts, task);
   }
 
   private get db() { return this.database.db; }
@@ -316,59 +382,86 @@ export class GitSources {
 
   /** AC3 (API-SOURCE-GET): the attached source, never its token or private key; deployKey: a generated key's public half. */
   async get(ws: unknown): Promise<SourceAnswer> {
-    const { id } = await this.workspace(ws);
+    const { id, name } = await this.workspace(ws);
     const row = await this.row(id);
-    return { source: row?.state === "attached" ? viewOf(row) : null, deployKey: row?.publicKey ?? null };
+    return { source: row?.state === "attached" ? await this.view(name, row) : null, deployKey: row?.publicKey ?? null };
   }
 
-  /** AC1 (API-SOURCE-KEY): a new ed25519 deploy key; its private half sealed (AC3), its public half answered to copy. */
-  async newKey(ws: unknown): Promise<{ publicKey: string }> {
+  /**
+   * H14.3 (API-SOURCE-LIST): the attached sources in the order of their mounts, never a token or a private key
+   * (UC-002/RULE-03). H14.8: and those of a list whose clone failed, with lastError and no attachedAt.
+   */
+  async list(ws: unknown): Promise<{ sources: SourceListed[] }> {
     const { id, name } = await this.workspace(ws);
-    return this.queue.run(`git:${id}`, async () => {
+    const g = this.t.docsSources;
+    const rows = await this.db.select().from(g).where(and(eq(g.workspaceId, id), inArray(g.state, ["attached", "failed"]))).orderBy(g.mount);
+    const rooted = rows.some((r) => r.mount === ROOT);
+    return {
+      sources: await Promise.all(rows.map(async (r) => (
+        { id: r.id, mount: r.mount, ...(await this.view(name, r)), onDetach: rooted && r.mount !== ROOT && r.state === "attached" ? "trash" as const : "keep" as const }))),
+    };
+  }
+
+  /** The source `row` as it is answered. H14.5 (UC-003/E4): the root's with a warning while another repository hides pages of it. */
+  private async view(name: string, row: Row): Promise<SourceView> {
+    const hidden: string[] = [];
+    if (row.mount === ROOT) {
+      const docs = join(this.dirOf(name, row), ...(row.folder?.split("/") ?? []));
+      for (const { mount } of await this.mounts(name)) if (mount !== ROOT && (await hasPages(join(docs, ...mount.split("/"))))) hidden.push(mount);
+    }
+    const warning = hidden.length ? `this repository has pages at ${hidden.join(", ")}, where another repository is shown: they are kept in it and not shown` : null;
+    return { ...viewOf(row), warning };
+  }
+
+  /**
+   * AC1 (API-SOURCE-KEY): a new ed25519 deploy key for the source at `at` (H14.2; the root by default); its private half
+   * sealed (AC3), its public half answered to copy.
+   */
+  async newKey(ws: unknown, at?: unknown): Promise<{ publicKey: string }> {
+    const { id, name } = await this.workspace(ws);
+    const mount = mountOf(at);
+    return this.queue.run(queueOf(id, mount), async () => {
       const key = await newDeployKey(`beepost-hub ${name}`);
-      const g = this.t.gitSources;
-      const set = { privateKey: this.secrets.sealSource(id, "ssh", key.privateKey), keyId: this.secrets.cipher.keyId, publicKey: key.publicKey, updatedAt: now() };
-      if (await this.row(id)) await this.db.update(g).set(set).where(eq(g.workspaceId, id));
-      else await this.db.insert(g).values({ workspaceId: id, state: "key", url: "", branch: "", credential: "ssh", ...set });
+      const g = this.t.docsSources;
+      const row = await this.row(id, mount);
+      const own = row ?? this.newSource(id, mount);
+      const set = { privateKey: this.secrets.sealSource(own.sealId, "ssh", key.privateKey), keyId: this.secrets.cipher.keyId, publicKey: key.publicKey, updatedAt: now() };
+      if (row) await this.db.update(g).set(set).where(eq(g.id, row.id));
+      else await this.db.insert(g).values({ ...own, state: "key", url: "", branch: "", credential: "ssh", ...set });
       return { publicKey: key.publicKey };
     });
   }
 
   /** AC1 (API-SOURCE-TEST): whether the hub reaches the branch, and its head commit; nothing is written. */
-  async test(ws: unknown, body: unknown): Promise<TestAnswer> {
+  async test(ws: unknown, body: unknown, at?: unknown): Promise<TestAnswer> {
     const { id } = await this.workspace(ws);
+    const mount = mountOf(at);
     const input = inputOf(body);
     await this.checkHost(input.host);
-    const auth = await this.authOf(id, await this.row(id), input, false);
+    const row = await this.row(id, mount);
+    const auth = await this.authOf(row ? stateOf(row) : id, row, input, false);
     return this.probe(input, auth);
   }
 
   /**
    * AC2 (API-SOURCE-SET): clones the branch into the guides folder. Pages already there answer 409 with their count unless
    * `confirm`: then they go to the trash (H3.2) once the clone is complete. A failing or too big clone (AC4: 413) leaves
-   * the guides folder as it was. US-H12.4/AC1: `readOnly` on its own, with no url, changes the attached source.
+   * the guides folder as it was. H14.2: with `at`, a guide folder, the clone goes beside the guides folder and is shown
+   * there (UC-002); checkFree and ask say what is refused and what is asked. US-H12.4/AC1:
+   * `readOnly` on its own, with no url, changes the source attached there.
    */
-  async set(ws: unknown, body: unknown, user: string): Promise<SourceView> {
+  async set(ws: unknown, body: unknown, user: string, at?: unknown): Promise<SourceView> {
     const { id, name } = await this.workspace(ws);
+    const mount = mountOf(at);
     const { url, readOnly } = (body ?? {}) as Record<string, unknown>;
-    if (url === undefined && readOnly !== undefined) return this.setReadOnly(id, name, readOnlyOf(readOnly));
+    if (url === undefined && readOnly !== undefined) return this.setReadOnly(id, name, mount, readOnlyOf(readOnly));
     const input = inputOf(body);
     await this.checkHost(input.host);
-    return this.queue.run(`git:${id}`, async () => {
-      const row = await this.row(id);
-      if (row?.state === "attached") throw new HubError(409, "a git repository is already attached: detach it first");
-      const auth = await this.authOf(id, row, input, true);
-      const { branch } = await this.probe(input, auth);
-      const guides = join(this.dataDir, name, GUIDES_DIR);
-      const held = await this.held(name, guides);
-      if ((held.pages.length || held.files) && !input.confirm) {
-        throw new HubError(
-          409,
-          `the guides folder already has ${held.pages.length} page(s) and ${held.files} other file(s): confirm to move the pages to the trash (the other files are removed) and attach the repository`,
-          { pages: held.pages.length, files: held.files },
-        );
-      }
-      const tmp = join(this.dataDir, STATE_DIR, id, `clone-${randomUUID()}`);
+    return this.queue.run(queueOf(id, mount), async () => {
+      const { row, own, auth, branch } = await this.prepare(id, name, mount, input);
+      const { id: sourceId, sealId } = own;
+      const clone = join(this.dataDir, name, ...cloneOf(own).split("/"));
+      const tmp = join(this.dataDir, STATE_DIR, `clone-${randomUUID()}`);
       await mkdir(dirname(tmp), { recursive: true });
       let head = "";
       try {
@@ -377,33 +470,34 @@ export class GitSources {
           { ...this.run(auth), watch: { dir: tmp, maxMb: this.maxMb } },
         );
         if ((await dirBytes(tmp)) > this.maxMb * MB) throw tooBig(this.maxMb);
-        if (input.folder && !(await isDir(join(tmp, ...input.folder.split("/"))))) {
-          throw new HubError(422, `branch ${branch} has no folder ${input.folder}`);
+        if (input.folder) {
+          const docs = join(tmp, ...input.folder.split("/"));
+          if (!(await isDir(docs)) || !isUnder(await realpath(tmp), await realpath(docs))) {
+            throw new HubError(422, `branch ${branch} has no folder ${input.folder}`);
+          }
         }
         await mkdir(join(tmp, ".git", "info"), { recursive: true });
         await appendFile(join(tmp, ".git", "info", "exclude"), `\n# Beepost Hub's tool state (ODF), never committed\n${HUB_STATE}/\n`);
         head = (await runGit(["rev-parse", "HEAD"], { cwd: tmp })).trim();
-        for (const p of held.pages) await this.hooks.trashPage(name, p.path, p.version, user);
-        await rm(guides, { recursive: true, force: true });
-        await rename(tmp, guides);
-      } finally {
+      } catch (e) {
         await rm(tmp, { recursive: true, force: true });
+        throw e;
       }
       const at = now();
-      const g = this.t.gitSources;
+      const g = this.t.docsSources;
       const values = {
         state: "attached",
         url: input.url,
         branch,
         folder: input.folder,
         credential: input.credential,
-        token: input.credential === "token" ? (input.token ? this.secrets.sealSource(id, "token", input.token) : row?.token ?? null) : null,
+        token: input.credential === "token" ? (input.token ? this.secrets.sealSource(sealId, "token", input.token) : row?.token ?? null) : null,
         privateKey: input.credential === "ssh" ? row?.privateKey ?? null : null,
         publicKey: input.credential === "ssh" ? row?.publicKey ?? null : null,
         // Every sealed value of the row is under the hub's key once the start-up check passed (SecretService.checkKey).
         keyId: this.secrets.cipher.keyId,
         // US-H7.6/AC2: a new webhook secret on each attach.
-        webhookSecret: this.secrets.sealSource(id, "webhook", newSecret()),
+        webhookSecret: this.secrets.sealSource(sealId, "webhook", newSecret()),
         readOnly: input.readOnly ? 1 : 0,
         head,
         lastPullAt: at,
@@ -413,45 +507,154 @@ export class GitSources {
         attachedAt: at,
         updatedAt: at,
       };
-      if (row) await this.db.update(g).set(values).where(eq(g.workspaceId, id));
-      else await this.db.insert(g).values({ workspaceId: id, ...values });
-      await this.event(id, "attach", "updated", head).catch(() => undefined);
-      await this.hooks.changed().catch(() => undefined);
-      return viewOf({ workspaceId: id, ...values });
+      try {
+        await this.locks.run(`place:${id}`, async () => {
+          // Asked again: a repository may have taken the folder, or a page have come, while this one was cloned.
+          await this.checkFree(id, mount);
+          const held = await this.ask(id, name, mount, input);
+          for (const p of held.pages) await this.hooks.trashPage(name, p.path, p.version, user);
+          if (held.dir) await rm(held.dir, { recursive: true, force: true });
+          await mkdir(dirname(clone), { recursive: true });
+          await rm(clone, { recursive: true, force: true });
+          await rename(tmp, clone);
+          try {
+            if (row) await this.db.update(g).set(values).where(eq(g.id, sourceId));
+            else await this.db.insert(g).values({ ...own, ...values });
+          } catch (e) {
+            // No source has the clone: nothing would ever show or delete it. The root's stays, as the workspace's own guides.
+            if (mount !== ROOT) await rm(clone, { recursive: true, force: true });
+            throw e;
+          }
+        });
+      } finally {
+        await rm(tmp, { recursive: true, force: true });
+      }
+      await this.event(own, "attach", "updated", head).catch(() => undefined);
+      await this.reindexed();
+      return this.view(name, { ...own, ...values });
+    });
+  }
+
+  /** Before a clone: what `set` refuses or asks about (checkFree, ask), and whether the branch is reached; nothing is stored. */
+  private async prepare(id: string, name: string, mount: string, input: Input) {
+    await this.checkFree(id, mount);
+    const row = await this.row(id, mount);
+    const { id: sourceId, workspaceId, sealId } = row ?? this.newSource(id, mount);
+    const own = { id: sourceId, workspaceId, mount, sealId };
+    const auth = await this.authOf(stateOf(own), row, input, true);
+    const { branch } = await this.probe(input, auth);
+    await this.ask(id, name, mount, input);
+    return { row, own, auth, branch };
+  }
+
+  /**
+   * H14.8 (API-SOURCE-SET-MANY, UC-002/1a): attaches each of `urls` at the folder `parent` plus the repository's name, all
+   * with the same token, branch and docs folder. The answer has, for each one, its folder or why it is refused; those with a
+   * folder are cloned after it, and one whose clone fails is listed with its error (API-SOURCE-LIST).
+   */
+  async setMany(ws: unknown, body: unknown, user: string): Promise<ManyAnswer> {
+    const { id, name } = await this.workspace(ws);
+    const { parent, token, branch, folder, urls } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+    if (!Array.isArray(urls) || !urls.length || !urls.every((u) => typeof u === "string")) throw new HubError(400, "urls is a list of repository addresses");
+    if (urls.length > MANY_MAX) throw new HubError(400, `a list has at most ${MANY_MAX} addresses, this one has ${urls.length}`);
+    const above = folderOf(parent, "parent", "the guides");
+    branchOf(branch);
+    folderOf(folder);
+    const taken = new Set<string>();
+    const checks = new Slots(MANY_CHECKS);
+    const checked = await Promise.all((urls as string[]).map(async (url) => {
+      try {
+        const attach = { url, branch, folder, credential: token ? "token" : "none", token };
+        const input = inputOf(attach);
+        const repo = repoNameOf(input.url);
+        if (!repo) throw new HubError(400, "the address names no repository");
+        const mount = mountOf(above ? `${above}/${repo}` : repo);
+        if (taken.has(mount)) throw new HubError(409, `an address before it in the list goes to ${mount} too`);
+        taken.add(mount);
+        await checks.run(async () => {
+          await this.checkHost(input.host);
+          await this.prepare(id, name, mount, input);
+        });
+        return { url, mount, attach, input };
+      } catch (e) {
+        if (e instanceof HubError) return { url, error: e.message };
+        throw e;
+      }
+    }));
+    return {
+      results: checked.map((c) => {
+        if ("error" in c) return c;
+        this.attachLater(id, name, c.mount, c.attach, c.input, user);
+        return { url: c.url, mount: c.mount };
+      }),
+    };
+  }
+
+  /** H14.8: `set` once a slot is free; a failure is kept for the owner to see. */
+  private attachLater(id: string, name: string, mount: string, attach: unknown, input: Input, user: string): void {
+    const job: Promise<void> = this.clones.run(async () => {
+      if (this.closing) throw new HubError(503, "the hub was stopped before it fetched this repository: attach it again");
+      await this.set(name, attach, user, mount);
+    }).catch((e) => this.attachFailed(id, mount, input, e)).catch(() => undefined).finally(() => this.attaching.delete(job));
+    this.attaching.add(job);
+  }
+
+  /** H14.8: a row in state "failed": only listed, never shown, pulled or in the way of an attach, which takes the row over. */
+  private attachFailed(id: string, mount: string, input: Input, e: unknown): Promise<void> {
+    return this.queue.run(queueOf(id, mount), async () => {
+      const row = await this.row(id, mount);
+      if (row?.state === "attached") return; // another attach was faster
+      const g = this.t.docsSources;
+      const set = {
+        state: "failed", url: input.url, branch: input.branch ?? "", folder: input.folder, credential: input.credential,
+        lastError: (e instanceof Error ? e.message : String(e)).slice(0, 1000), updatedAt: now(),
+      };
+      if (row) await this.db.update(g).set(set).where(eq(g.id, row.id));
+      else await this.db.insert(g).values({ ...this.newSource(id, mount), ...set });
     });
   }
 
   /**
-   * US-H12.4/AC1: read only in the hub, or not, on the attached source. AC5: turning it on answers 409 with the number of
+   * US-H12.4/AC1: read only in the hub, or not, on the source attached at `mount`. AC5: turning it on answers 409 with the number of
    * the hub's commits that aren't pushed: they would be stuck in the hub. In the queue, so a write in progress ends first.
    */
-  private setReadOnly(id: string, name: string, readOnly: boolean): Promise<SourceView> {
-    return this.queue.run(`git:${id}`, async () => {
-      const row = await this.row(id);
-      if (row?.state !== "attached") throw new HubError(400, "url is required: no git repository is attached to this workspace");
+  private setReadOnly(id: string, name: string, mount: string, readOnly: boolean): Promise<SourceView> {
+    return this.queue.run(queueOf(id, mount), async () => {
+      const row = await this.row(id, mount);
+      if (row?.state !== "attached") throw new HubError(400, "url is required: no git repository is attached there");
       if (readOnly && row.readOnly !== 1) {
-        const unpushed = await this.unpushed(join(this.dataDir, name, GUIDES_DIR), row.branch);
+        const unpushed = await this.unpushed(this.dirOf(name, row), row.branch);
         if (unpushed) {
           const commits = unpushed === 1 ? "1 commit that isn't" : `${unpushed} commits that aren't`;
           throw new HubError(409, `the hub has ${commits} pushed to the repository yet: pull now to push, then make it read only`, { unpushed });
         }
       }
-      const g = this.t.gitSources;
+      const g = this.t.docsSources;
       const set = { readOnly: readOnly ? 1 : 0, updatedAt: now() };
-      await this.db.update(g).set(set).where(eq(g.workspaceId, id));
-      return viewOf({ ...row, ...set });
+      await this.db.update(g).set(set).where(eq(g.id, row.id));
+      return this.view(name, { ...row, ...set });
     });
   }
 
   /**
    * AC5 (API-SOURCE-DELETE): the repo's files stay as plain guides — with a folder, that folder becomes the guides folder,
-   * so the tree stays the same — and .git goes; the workspace is then one with no repo.
+   * so the tree stays the same — and .git goes; the workspace is then one with no repo at the root. H14.3: `source` names
+   * another one than the root's; the others stay attached. H14.8: one that was never attached only leaves the list.
    */
-  async remove(ws: unknown): Promise<void> {
+  async remove(ws: unknown, source?: { id: string; confirm: boolean; user: string }): Promise<void> {
     const { id, name } = await this.workspace(ws);
-    await this.queue.run(`git:${id}`, async () => {
-      const row = await this.row(id);
-      if (row?.state !== "attached") throw new HubError(404, "no git repository is attached to this workspace");
+    const failed = source && (await this.find(id, source.id));
+    if (failed?.state === "failed") {
+      const g = this.t.docsSources;
+      await this.queue.run(queueOf(id, failed.mount), async () => {
+        await this.db.delete(g).where(and(eq(g.id, failed.id), eq(g.state, "failed")));
+      });
+      return;
+    }
+    const { mount } = await this.attached(id, source?.id);
+    await this.queue.run(queueOf(id, mount), () => this.locks.run(`place:${id}`, async () => {
+      const row = await this.attached(id, source?.id);
+      if (source && row.mount !== ROOT) return this.removeAt(name, row, source);
       const guides = join(this.dataDir, name, GUIDES_DIR);
       const state = join(this.dataDir, STATE_DIR, id);
       await rm(join(guides, ".git"), { recursive: true, force: true });
@@ -465,29 +668,69 @@ export class GitSources {
           await rename(kept, guides);
         }
       }
-      await this.db.delete(this.t.gitSources).where(eq(this.t.gitSources.workspaceId, id));
-      await this.db.delete(this.t.gitSyncEvents).where(eq(this.t.gitSyncEvents.workspaceId, id));
+      await this.db.delete(this.t.docsSources).where(eq(this.t.docsSources.id, row.id));
+      await this.db.delete(this.t.gitSyncEvents).where(this.eventsOf(row));
       await rm(state, { recursive: true, force: true });
-    });
-    await this.hooks.changed().catch(() => undefined);
+    }));
+    await this.reindexed();
+  }
+
+  /**
+   * H14.3 (UC-002/3a): detaches the source at a folder. With no repository at the root its docs become the workspace's own
+   * at that folder. Else they would be uncommitted files of the root's repository: its pages go to the trash, 409 with their
+   * count until the owner confirms it. The source goes only once its pages are safe, and its clone after it.
+   */
+  private async removeAt(name: string, row: Row, { confirm, user }: { confirm: boolean; user: string }): Promise<void> {
+    const { mount } = row;
+    const { docs, pages } = await this.guides.mountedPages(name, mount);
+    const g = this.t.docsSources;
+    let kept: string | undefined;
+    if ((await this.row(row.workspaceId))?.state === "attached") {
+      const files = Math.max(0, (await countFiles(docs)) - pages.length);
+      if ((pages.length || files) && !confirm) {
+        throw new HubError(
+          409, `a git repository is at the root, so the ${pages.length} page(s) at ${mount} go to the trash and the ${files} other file(s) are removed: confirm to detach the repository`,
+          { pages: pages.length, files },
+        );
+      }
+      for (const p of pages) await this.hooks.trashPage(name, p.path, p.version, user, true);
+    } else if (await isDir(docs)) {
+      // Attaching emptied this folder, so what is in it came with a root's repository since detached, hidden by this one.
+      kept = (await this.guides.ownPages(name, mount)).dir;
+      await rm(kept, { recursive: true, force: true });
+    }
+    try {
+      if (kept) {
+        await cp(await realpath(docs), kept, { recursive: true, verbatimSymlinks: true, filter: (from) => ![".git", HUB_STATE].includes(basename(from)) });
+      }
+      await this.db.delete(g).where(eq(g.id, row.id));
+    } catch (e) {
+      if (kept) await rm(kept, { recursive: true, force: true });
+      throw e;
+    }
+    await this.db.delete(this.t.gitSyncEvents).where(this.eventsOf(row));
+    await rm(join(this.dataDir, name, ...cloneOf(row).split("/")), { recursive: true, force: true });
+    await rm(join(this.dataDir, STATE_DIR, stateOf(row)), { recursive: true, force: true });
   }
 
   /**
    * US-H7.6/AC1 (API-SOURCE-PULL): fetches the branch and fast-forwards the guides folder; the changed pages are
-   * reindexed, then the source's head and last pull time are stored. It waits in the workspace's queue; a pull asked
-   * while another one waits there joins it.
+   * reindexed, then the source's head and last pull time are stored. It waits in the repository's queue; a pull asked
+   * while another one waits there joins it. H14.5: of the source `source`, the root's by default.
    */
-  async pull(ws: unknown): Promise<PullAnswer> {
+  async pull(ws: unknown, source?: string): Promise<PullAnswer> {
     const { id, name } = await this.workspace(ws);
-    if ((await this.row(id))?.state !== "attached") throw noSource();
-    return this.queue.pull(`git:${id}`, () => this.pullNow(id, name, "manual"));
+    const { mount } = await this.attached(id, source);
+    return this.queue.pull(queueOf(id, mount), () => this.pullNow(id, name, mount, "manual"));
   }
 
-  /** US-H7.6/AC6 (API-SOURCE-EVENTS): the workspace's last SYNC_EVENTS sync events, newest first. */
-  async events(ws: unknown): Promise<{ events: SyncEvent[] }> {
+  /** US-H7.6/AC6 (API-SOURCE-EVENTS): the last SYNC_EVENTS sync events of the source `source` (the root's by default), newest first. */
+  async events(ws: unknown, source?: string): Promise<{ events: SyncEvent[] }> {
     const { id } = await this.workspace(ws);
+    const row = source === undefined ? await this.row(id) : await this.attached(id, source);
+    if (!row) return { events: [] };
     const e = this.t.gitSyncEvents;
-    const rows = await this.db.select().from(e).where(eq(e.workspaceId, id)).orderBy(desc(e.at)).limit(SYNC_EVENTS);
+    const rows = await this.db.select().from(e).where(this.eventsOf(row)).orderBy(desc(e.at)).limit(SYNC_EVENTS);
     return {
       events: rows.map((r) => ({ at: r.at, kind: r.kind as SyncKind, result: r.result as SyncEvent["result"], commit: r.commit ?? null, error: r.error ?? null })),
     };
@@ -497,43 +740,43 @@ export class GitSources {
    * US-H7.6/AC2 (API-SOURCE-WEBHOOK-GET, owner): the webhook's path and secret, to copy into the git host. A source
    * attached before US-H7.6 gets its secret here.
    */
-  async webhookInfo(ws: unknown): Promise<{ path: string; secret: string }> {
+  async webhookInfo(ws: unknown, source?: string): Promise<{ path: string; secret: string }> {
     const { id, name } = await this.workspace(ws);
-    const row = await this.row(id);
-    if (row?.state !== "attached") throw noSource();
-    if (row.webhookSecret) return { path: webhookPath(name), secret: this.secrets.openSource(id, "webhook", row.webhookSecret, row.keyId) };
+    const row = await this.attached(id, source);
+    if (row.webhookSecret) return { path: webhookPath(name, row), secret: this.secrets.openSource(row.sealId, "webhook", row.webhookSecret, row.keyId) };
     const secret = newSecret();
-    const g = this.t.gitSources;
-    await this.db.update(g).set({ webhookSecret: this.secrets.sealSource(id, "webhook", secret), keyId: this.secrets.cipher.keyId, updatedAt: now() })
-      .where(eq(g.workspaceId, id));
-    return { path: webhookPath(name), secret };
+    const g = this.t.docsSources;
+    await this.db.update(g).set({ webhookSecret: this.secrets.sealSource(row.sealId, "webhook", secret), keyId: this.secrets.cipher.keyId, updatedAt: now() })
+      .where(eq(g.id, row.id));
+    return { path: webhookPath(name, row), secret };
   }
 
   /**
    * US-H7.6/AC2 (API-SOURCE-WEBHOOK, public): a push event signed with the source's secret — GitHub's X-Hub-Signature-256
    * or Gitea's X-Gitea-Signature (the body's HMAC-SHA256), or GitLab's X-Gitlab-Token — queues a pull and answers at
    * once. A bad or missing signature answers 401, as does a workspace with no source (nothing tells them apart); another
-   * event, or a push to another branch, is ignored.
+   * event, or a push to another branch, is ignored. H14.5 (UC-003/RULE-03): only the source the call is addressed to
+   * (`source`, the root's by default) is pulled, and only its own secret signs for it.
    */
-  async webhook(ws: unknown, headers: HookHeaders, body: Buffer): Promise<WebhookAnswer> {
+  async webhook(ws: unknown, headers: HookHeaders, body: Buffer, source?: string): Promise<WebhookAnswer> {
     const refused = () => new HubError(401, "the webhook's signature is missing or doesn't match the source's webhook secret");
     const name = checkName("workspace", ws);
     const [found] = await this.db.select({ id: this.t.workspaces.id }).from(this.t.workspaces).where(eq(this.t.workspaces.name, name));
-    const row = found ? await this.row(found.id) : undefined;
+    const row = found ? await this.find(found.id, source) : undefined;
     if (!found || row?.state !== "attached" || !row.webhookSecret) throw refused();
     const { id } = found;
-    const secret = this.secrets.openSource(id, "webhook", row.webhookSecret, row.keyId);
+    const secret = this.secrets.openSource(row.sealId, "webhook", row.webhookSecret, row.keyId);
     if (!signedBy(secret, headers, body)) throw refused();
     const event = otherEvent(headers);
     if (event !== undefined) return { queued: false, reason: `a ${event} event: only pushes are pulled` };
     const ref = refOf(body, headerOf(headers, "content-type"));
     const want = `refs/heads/${row.branch}`;
     if (ref !== want) return { queued: false, reason: `a push to ${ref ?? "no branch"}, not to ${want}` };
-    void this.queue.pull(`git:${id}`, () => this.pullNow(id, name, "webhook")).catch(() => undefined);
+    void this.queue.pull(queueOf(id, row.mount), () => this.pullNow(id, name, row.mount, "webhook")).catch(() => undefined);
     return { queued: true };
   }
 
-  /** US-H7.6/AC3: every HUB_GIT_PULL_INTERVAL seconds (default 300; 0: never) each attached workspace queues a pull. */
+  /** US-H7.6/AC3: every HUB_GIT_PULL_INTERVAL seconds (default 300; 0: never) each attached repository queues a pull. */
   start(): void {
     const every = this.opts.pullInterval ?? DEFAULT_GIT_PULL_INTERVAL;
     if (!(every > 0) || this.timer) return;
@@ -541,36 +784,49 @@ export class GitSources {
     this.timer.unref();
   }
 
-  /** The hub is closing: no more scheduled pulls, and the git work in progress ends first. */
+  /** The hub is closing: no more scheduled pulls or clones of lists, and the git work in progress ends first. */
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    this.closing = true;
+    await Promise.all(this.attaching);
     await this.queue.idle();
   }
 
-  /** AC3: a pull for each attached workspace not in the trash; one already waiting in its queue is joined (AC4). */
+  /**
+   * AC3: a pull for each attached repository whose workspace isn't in the trash, SCHEDULED_PULLS at once (H14.5); one already
+   * waiting in its queue is joined (AC4), and one whose last scheduled pull hasn't ended yet is left to it. It also pushes the
+   * commits an earlier push missed (UC-003/E1).
+   */
   private async pullAll(): Promise<void> {
-    const { workspaces: w, gitSources: g } = this.t;
-    let rows: { id: string; name: string }[];
+    const { workspaces: w, docsSources: g } = this.t;
+    let rows: { id: string; name: string; mount: string }[];
     try {
-      rows = await this.db.select({ id: g.workspaceId, name: w.name }).from(g).innerJoin(w, eq(w.id, g.workspaceId))
+      rows = await this.db.select({ id: g.workspaceId, name: w.name, mount: g.mount }).from(g).innerJoin(w, eq(w.id, g.workspaceId))
         .where(and(eq(g.state, "attached"), isNull(w.deletedAt)));
     } catch {
       return;
     }
-    for (const r of rows) void this.queue.pull(`git:${r.id}`, () => this.pullNow(r.id, r.name, "schedule")).catch(() => undefined);
+    for (const { id, name, mount } of rows) {
+      const key = queueOf(id, mount);
+      if (this.scheduled.has(key)) continue;
+      this.scheduled.add(key);
+      // Those still waiting for a slot when the hub closes don't start.
+      void this.slots.run(async () => (this.timer ? this.queue.pull(key, () => this.pullNow(id, name, mount, "schedule")) : undefined))
+        .catch(() => undefined).finally(() => this.scheduled.delete(key));
+    }
   }
 
   /**
    * One pull, in the queue: a fast-forward, else (AC5) the hub's unpushed commits rebased on the remote's branch. Each pull
    * is a sync event (AC6); a failure is the source's last error, and the files stay as they were.
    */
-  private async pullNow(id: string, name: string, kind: SyncKind): Promise<PullAnswer> {
-    const row = await this.row(id);
+  private async pullNow(id: string, name: string, mount: string, kind: SyncKind): Promise<PullAnswer> {
+    const row = await this.row(id, mount);
     if (row?.state !== "attached") throw noSource();
-    const dir = join(this.dataDir, name, GUIDES_DIR);
+    const dir = this.dirOf(name, row);
     const local = (args: string[]) => runGit(args, { cwd: dir, timeoutMs: this.opts.timeoutMs });
-    const g = this.t.gitSources;
+    const g = this.t.docsSources;
     let start: string | null = row.head ?? null;
     try {
       const before = (await local(["rev-parse", "HEAD"])).trim();
@@ -578,7 +834,7 @@ export class GitSources {
       // The host is checked again: what it resolves to may have changed since the attach.
       await this.checkHost(remoteOf(row.url).host);
       const credential = row.credential as CredentialKind;
-      const auth = await this.authOf(id, row, { url: row.url, host: "", branch: row.branch, folder: row.folder, credential, confirm: false }, true);
+      const auth = await this.authOf(stateOf(row), row, { url: row.url, host: "", branch: row.branch, folder: row.folder, credential, confirm: false }, true);
       const tracking = `refs/remotes/origin/${row.branch}`;
       await runGit(
         ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--", row.url, `+refs/heads/${row.branch}:${tracking}`],
@@ -598,19 +854,19 @@ export class GitSources {
       }
       const head = (await local(["rev-parse", "HEAD"])).trim();
       const files = head === before ? [] : (await local(["diff", "--name-only", "--no-renames", "-z", before, head, "--"])).split("\0").filter(Boolean);
-      const changed = pagesIn(files, row.folder);
-      if (changed.length) await this.hooks.pulled(name, changed).catch(() => undefined);
+      const changed = pagesIn(files, row.folder).map((p) => shownAt(mount, p));
+      await this.refresh(name, changed);
       const at = now();
-      await this.db.update(g).set({ head, lastPullAt: at, lastError: null, updatedAt: at }).where(eq(g.workspaceId, id));
-      await this.event(id, kind, result, head).catch(() => undefined);
+      await this.db.update(g).set({ head, lastPullAt: at, lastError: null, updatedAt: at }).where(eq(g.id, row.id));
+      await this.event(row, kind, result, head).catch(() => undefined);
       // US-H7.7/AC4: the hub's commits a push missed go now; a push that fails again is the source's last error, not the pull's.
-      if (head !== theirs && !(await this.isAncestor(dir, head, theirs))) await this.pushBranch(id, name);
-      const latest = await this.row(id);
-      return { result, head, changed, source: viewOf(latest ?? { ...row, head, lastPullAt: at, lastError: null, updatedAt: at }) };
+      if (head !== theirs && !(await this.isAncestor(dir, head, theirs))) await this.pushBranch(row, name);
+      const latest = await this.row(id, mount);
+      return { result, head, changed, source: await this.view(name, latest ?? { ...row, head, lastPullAt: at, lastError: null, updatedAt: at }) };
     } catch (e) {
       const message = (e instanceof Error ? e.message : String(e)).slice(0, 1000);
-      await this.db.update(g).set({ lastError: message, updatedAt: now() }).where(eq(g.workspaceId, id)).catch(() => undefined);
-      await this.event(id, kind, "failed", start, message).catch(() => undefined);
+      await this.db.update(g).set({ lastError: message, updatedAt: now() }).where(eq(g.id, row.id)).catch(() => undefined);
+      await this.event(row, kind, "failed", start, message).catch(() => undefined);
       throw e;
     }
   }
@@ -632,48 +888,82 @@ export class GitSources {
     }
   }
 
-  /** AC6: one sync event; only the workspace's last SYNC_EVENTS are kept. */
-  private async event(id: string, kind: SyncKind, result: SyncEvent["result"], commit: string | null, error: string | null = null): Promise<void> {
+  /** AC6: one sync event; only the source's last SYNC_EVENTS are kept. */
+  private async event(source: Pick<Row, "id" | "workspaceId" | "mount">, kind: SyncKind, result: SyncEvent["result"], commit: string | null, error: string | null = null): Promise<void> {
     const e = this.t.gitSyncEvents;
-    await this.db.insert(e).values({ id: randomUUID(), workspaceId: id, kind, result, commit, error, at: now() });
-    const old = await this.db.select({ id: e.id }).from(e).where(eq(e.workspaceId, id)).orderBy(desc(e.at)).limit(1000).offset(SYNC_EVENTS);
+    await this.db.insert(e).values({ id: randomUUID(), workspaceId: source.workspaceId, sourceId: source.id, kind, result, commit, error, at: now() });
+    const old = await this.db.select({ id: e.id }).from(e).where(this.eventsOf(source)).orderBy(desc(e.at)).limit(1000).offset(SYNC_EVENTS);
     if (old.length) await this.db.delete(e).where(inArray(e.id, old.map((o) => o.id)));
   }
 
+  /** H14.1: the sync events of a source; those from before docs_sources name none and are the root's. */
+  private eventsOf(source: Pick<Row, "id" | "workspaceId" | "mount">) {
+    const e = this.t.gitSyncEvents;
+    const its = eq(e.sourceId, source.id);
+    return and(eq(e.workspaceId, source.workspaceId), source.mount === ROOT ? or(its, isNull(e.sourceId)) : its);
+  }
+
   /**
-   * AC4: a guide write (GuideStore.gitWork) of a workspace with an attached repo runs in its git queue, after the pull in
-   * progress; without one it runs at once (the attach itself moves pages to the trash before the source is attached).
+   * AC4: a guide write (GuideStore.gitWork) in the repository attached at `mount` runs in that repository's git queue, after
+   * the pull in progress; with none at the root, a write of the workspace's own pages runs at once (the attach itself moves pages to the trash before the source is attached).
    * US-H7.7/AC1: what it changed is then committed and pushed in the same turn; AC6: with no repo, no git command runs. A
-   * write made inside another one (API-GUIDE-CREATE's save) is in the queue already: it runs at once.
-   * US-H12.4/AC2: on a read-only source it answers 409 before anything is written. The setting is read in the queue, so a
+   * write made inside another one (API-GUIDE-CREATE's save) is in the queue already: it runs at once. H14.4: a repository
+   * at a folder that was detached while the write waited took its clone along: 409, nothing is written.
+   * US-H12.4/AC2: in a read-only source it answers 409 before anything is written. The setting is read in the queue, so a
    * change of it asked before the write counts.
    */
-  private async writing<T>(ws: string, task: () => Promise<T>, change?: (out: T) => GitChange | undefined): Promise<T> {
-    const { workspaces: w, gitSources: g } = this.t;
-    const [row] = await this.db.select({ id: g.workspaceId, state: g.state }).from(g).innerJoin(w, eq(w.id, g.workspaceId)).where(eq(w.name, ws));
-    if (row?.state !== "attached") return task();
-    const key = `git:${row.id}`;
+  private async writing<T>(ws: string, mount: string, task: () => Promise<T>, change?: (out: T) => GitChange | undefined): Promise<T> {
+    const { workspaces: w, docsSources: g } = this.t;
+    const [row] = await this.db.select({ id: g.id, workspaceId: g.workspaceId, state: g.state }).from(g).innerJoin(w, eq(w.id, g.workspaceId)).where(and(eq(w.name, ws), eq(g.mount, mount)));
+    if (row?.state !== "attached") {
+      if (mount !== ROOT) throw detached(mount);
+      return task();
+    }
+    const key = queueOf(row.workspaceId, mount);
     const job = async (): Promise<T> => {
-      const source = await this.row(row.id);
-      if (source?.state === "attached" && source.readOnly === 1) throw readOnlySource(source.url);
+      const source = await this.row(row.workspaceId, mount);
+      if (mount !== ROOT && source?.id !== row.id) throw detached(mount);
+      if (source?.state === "attached" && source.readOnly === 1) throw readOnlySource(source);
       const out = await task();
       const what = change?.(out);
-      const git = what ? await this.commitPush(row.id, ws, what) : undefined;
+      const git = what ? await this.commitPush(row.workspaceId, ws, mount, what) : undefined;
       if (git && out && typeof out === "object") Object.assign(out, { git });
       return out;
     };
-    return this.inQueue.getStore() === key ? job() : this.queue.run(key, () => this.inQueue.run(key, job));
+    return this.inQueue.getStore()?.includes(key) ? job() : this.queue.run(key, () => this.inQueue.run([key], job));
+  }
+
+  /**
+   * H14.6 (UC-003/RULE-02): a move between the repositories at `mounts` (GuideStore.gitBoth) holds both their git queues. They
+   * are taken in the order of the source ids, so two moves can't block each other. A place with no repository has no queue.
+   * US-H12.4/AC2: 409 when either is read only, before the page is copied: it couldn't leave its old place, or enter the new one.
+   */
+  private async holding<T>(ws: string, mounts: string[], task: () => Promise<T>): Promise<T> {
+    const { workspaces: w, docsSources: g } = this.t;
+    const rows = await this.db.select({ workspaceId: g.workspaceId, mount: g.mount }).from(g).innerJoin(w, eq(w.id, g.workspaceId))
+      .where(and(eq(w.name, ws), eq(g.state, "attached"), inArray(g.mount, mounts))).orderBy(g.id);
+    const keys = rows.map((r) => queueOf(r.workspaceId, r.mount));
+    const job = async (): Promise<T> => {
+      for (const r of rows) {
+        const source = await this.row(r.workspaceId, r.mount);
+        if (source?.state === "attached" && source.readOnly === 1) throw readOnlySource(source);
+      }
+      return task();
+    };
+    const from = (i: number): Promise<T> => (i < keys.length ? this.queue.run(keys[i]!, () => from(i + 1)) : this.inQueue.run(keys, job));
+    return from(0);
   }
 
   /**
    * US-H7.7/AC1: commits the files a guide write named — authored by the hub user, committed by the hub, `docs: <verb>
    * <path>` — then pushes the branch. AC5: `.beepost-hub/` and `.editors.json` are never staged, nor any file the write
-   * didn't name. Nothing changed and nothing waiting to be pushed: no commit and no push.
+   * didn't name. Nothing changed and nothing waiting to be pushed: no commit and no push. H14.4: in the repository attached
+   * at `mount`, which the answer names.
    */
-  private async commitPush(id: string, name: string, change: GitChange): Promise<GitResult | undefined> {
-    const row = await this.row(id);
+  private async commitPush(id: string, name: string, mount: string, change: GitChange): Promise<GitResult | undefined> {
+    const row = await this.row(id, mount);
     if (row?.state !== "attached") return undefined;
-    const dir = join(this.dataDir, name, GUIDES_DIR);
+    const dir = this.dirOf(name, row);
     const local = (args: string[]) => runGit(args, { cwd: dir, timeoutMs: this.opts.timeoutMs });
     const start = (await local(["rev-parse", "HEAD"])).trim();
     // GuideStore's paths are under the folder's real path (ODF's docsRoot), which may differ from `dir` (a symlinked tmp).
@@ -704,8 +994,8 @@ export class GitSources {
         commit = (await local(["rev-parse", "HEAD"])).trim();
       }
     }
-    if (!(await this.ahead(dir, row.branch))) return { commit, pushed: true };
-    return { commit, ...(await this.pushBranch(id, name, commit ? { start, change } : undefined)) };
+    if (!(await this.ahead(dir, row.branch))) return { mount, commit, pushed: true };
+    return { mount, commit, ...(await this.pushBranch(row, name, commit ? { start, change } : undefined)) };
   }
 
   /**
@@ -714,16 +1004,14 @@ export class GitSources {
    * conflicts, conflicted drops it. AC4: any other failure (the network, the credential, a push refused for another
    * reason) keeps the commits and is the source's last error, "Not pushed: …", until the next pull or save pushes them.
    */
-  private async pushBranch(id: string, name: string, save?: { start: string; change: GitChange }): Promise<{ pushed: boolean; error?: string }> {
-    const row = await this.row(id);
-    if (row?.state !== "attached") return { pushed: false, error: "no git repository is attached to this workspace" };
-    const dir = join(this.dataDir, name, GUIDES_DIR);
+  private async pushBranch(row: Row, name: string, save?: { start: string; change: GitChange }): Promise<{ pushed: boolean; error?: string }> {
+    const dir = this.dirOf(name, row);
     const local = (args: string[]) => runGit(args, { cwd: dir, timeoutMs: this.opts.timeoutMs });
-    const g = this.t.gitSources;
+    const g = this.t.docsSources;
     const tracking = `refs/remotes/origin/${row.branch}`;
     const notPushed = async (e: unknown): Promise<{ pushed: boolean; error: string }> => {
       const error = (e instanceof Error ? e.message : String(e)).slice(0, 900);
-      await this.db.update(g).set({ lastError: `Not pushed: ${error}`, updatedAt: now() }).where(eq(g.workspaceId, id)).catch(() => undefined);
+      await this.db.update(g).set({ lastError: `Not pushed: ${error}`, updatedAt: now() }).where(eq(g.id, row.id)).catch(() => undefined);
       return { pushed: false, error };
     };
     let auth: GitAuth;
@@ -731,7 +1019,7 @@ export class GitSources {
       // The host is checked again: what it resolves to may have changed since the attach.
       await this.checkHost(remoteOf(row.url).host);
       const credential = row.credential as CredentialKind;
-      auth = await this.authOf(id, row, { url: row.url, host: "", branch: row.branch, folder: row.folder, credential, confirm: false }, true);
+      auth = await this.authOf(stateOf(row), row, { url: row.url, host: "", branch: row.branch, folder: row.folder, credential, confirm: false }, true);
     } catch (e) {
       return notPushed(e);
     }
@@ -758,16 +1046,16 @@ export class GitSources {
           await local([...HUB_COMMITTER, "rebase", "--quiet", "--no-autostash", theirs]);
         } catch (e) {
           await local(["rebase", "--abort"]).catch(() => undefined);
-          if (save) throw await this.conflicted(id, name, save, theirs);
+          if (save) throw await this.conflicted(row, name, save, theirs);
           return notPushed(e);
         }
-        await this.refreshed(name, row.folder, before, (await local(["rev-parse", "HEAD"])).trim());
+        await this.refreshed(name, row, before, (await local(["rev-parse", "HEAD"])).trim());
       }
     }
     const head = (await local(["rev-parse", "HEAD"])).trim();
     await local(["update-ref", tracking, head]);
     const at = now();
-    await this.db.update(g).set({ head, lastPushAt: at, lastError: null, updatedAt: at }).where(eq(g.workspaceId, id));
+    await this.db.update(g).set({ head, lastPushAt: at, lastError: null, updatedAt: at }).where(eq(g.id, row.id));
     return { pushed: true };
   }
 
@@ -776,10 +1064,9 @@ export class GitSources {
    * version (the hub's earlier commits not pushed yet are replayed on it when they can be); the save answers 409 with the
    * page's remote text and its version and the text that was sent, so nothing is lost and nothing merged silently.
    */
-  private async conflicted(id: string, name: string, { start, change }: { start: string; change: GitChange }, theirs: string): Promise<HubError> {
-    const dir = join(this.dataDir, name, GUIDES_DIR);
+  private async conflicted(row: Row, name: string, { start, change }: { start: string; change: GitChange }, theirs: string): Promise<HubError> {
+    const dir = this.dirOf(name, row);
     const local = (args: string[]) => runGit(args, { cwd: dir, timeoutMs: this.opts.timeoutMs });
-    const row = await this.row(id);
     const before = (await local(["rev-parse", "HEAD"])).trim();
     await local(["reset", "--hard", "--quiet", start]);
     if (await this.isAncestor(dir, start, theirs)) {
@@ -792,9 +1079,9 @@ export class GitSources {
       }
     }
     const head = (await local(["rev-parse", "HEAD"])).trim();
-    await this.refreshed(name, row?.folder ?? null, before, head);
-    const g = this.t.gitSources;
-    await this.db.update(g).set({ head, updatedAt: now() }).where(eq(g.workspaceId, id)).catch(() => undefined);
+    await this.refreshed(name, row, before, head);
+    const g = this.t.docsSources;
+    await this.db.update(g).set({ head, updatedAt: now() }).where(eq(g.id, row.id)).catch(() => undefined);
     const file = change.files[0];
     const bytes = change.page && file ? await readIfExists(file) : undefined;
     const label = change.page?.path ?? (file ? relative(dir, file).split(sep).join("/") : "the page");
@@ -806,12 +1093,25 @@ export class GitSources {
   }
 
   /** US-H7.7: the pages the remote's commits changed between `a` and `b` are reindexed (US-H7.6's `pulled`). */
-  private async refreshed(name: string, folder: string | null, a: string, b: string): Promise<void> {
+  private async refreshed(name: string, row: Row, a: string, b: string): Promise<void> {
     if (a === b) return;
-    const dir = join(this.dataDir, name, GUIDES_DIR);
+    const dir = this.dirOf(name, row);
     const files = (await runGit(["diff", "--name-only", "--no-renames", "-z", a, b, "--"], { cwd: dir })).split("\0").filter(Boolean);
-    const pages = pagesIn(files, folder);
-    if (pages.length) await this.hooks.pulled(name, pages).catch(() => undefined);
+    const pages = pagesIn(files, row.folder).map((p) => shownAt(row.mount, p));
+    await this.refresh(name, pages);
+  }
+
+  /**
+   * H14.5: refreshes the search index for `pages`, never during another repository's reindexed: that one could put back what
+   * it read before these pages changed.
+   */
+  private async refresh(name: string, pages: string[]): Promise<void> {
+    if (pages.length) await this.locks.run("index", () => this.hooks.pulled(name, pages)).catch(() => undefined);
+  }
+
+  /** A repository was attached or detached: the search index is rebuilt. */
+  private async reindexed(): Promise<void> {
+    await this.locks.run("index", () => this.hooks.changed()).catch(() => undefined);
   }
 
   /** US-H7.7: whether HEAD has commits the remote's branch, as last fetched or pushed, doesn't have. */
@@ -841,11 +1141,64 @@ export class GitSources {
     return runGit(["merge-base", "--is-ancestor", a, b], { cwd: dir }).then(() => true, () => false);
   }
 
-  /** For GuideStore: the attached source's docs folder, undefined for none (the whole guides folder). */
-  private async docsFolder(ws: string): Promise<string | undefined> {
-    const { workspaces: w, gitSources: g } = this.t;
-    const [row] = await this.db.select({ state: g.state, folder: g.folder }).from(g).innerJoin(w, eq(w.id, g.workspaceId)).where(eq(w.name, ws));
-    return row?.state === "attached" && row.folder ? row.folder : undefined;
+  /** For GuideStore: the attached sources, by their mounts. */
+  private async mounts(ws: string): Promise<Mount[]> {
+    const { workspaces: w, docsSources: g } = this.t;
+    const rows = await this.db.select({ id: g.id, mount: g.mount, folder: g.folder }).from(g).innerJoin(w, eq(w.id, g.workspaceId))
+      .where(and(eq(w.name, ws), eq(g.state, "attached"))).orderBy(g.mount);
+    return rows.map((r) => ({ mount: r.mount, clone: cloneOf(r), folder: r.folder ?? null }));
+  }
+
+  /**
+   * H14.2 (UC-002/RULE-01, E1): 409 when a repository is attached at `mount`, or at a folder inside or around it; the
+   * root's may have others below it. And while a collection has the folder the clones go to, a name it could take before.
+   */
+  private async checkFree(id: string, mount: string): Promise<void> {
+    const g = this.t.docsSources;
+    const taken = (await this.db.select({ mount: g.mount }).from(g).where(and(eq(g.workspaceId, id), eq(g.state, "attached")))).map((r) => r.mount);
+    if (mount === ROOT) {
+      if (taken.includes(ROOT)) throw new HubError(409, "a git repository is already attached: detach it first");
+      return;
+    }
+    const other = taken.find((m) => m !== ROOT && `${m}/`.startsWith(`${mount}/`)) ?? taken.find((m) => m !== ROOT && mount.startsWith(`${m}/`));
+    if (other === mount) throw new HubError(409, `a git repository is already attached at ${mount}: detach it first`);
+    if (other !== undefined) {
+      throw new HubError(409, `a git repository is attached at ${other}, ${other.startsWith(`${mount}/`) ? "inside" : "around"} ${mount}: repositories can't be inside each other's folders`);
+    }
+    const c = this.t.collections;
+    const names = await this.db.select({ name: c.name }).from(c).where(and(eq(c.workspaceId, id), isNull(c.deletedAt)));
+    const clash = names.find((n) => n.name.toLowerCase() === SOURCES_DIR);
+    if (clash) throw new HubError(409, `the collection ${clash.name} has the folder the repositories go to: rename it first`);
+  }
+
+  /**
+   * What an attach at `mount` takes the place of: the workspace's own pages there, to trash, and their folder. 409 until
+   * the owner confirms it, with their count (AC2, UC-002/E2), and until they confirm who reads the folder when it is shared
+   * (`audience`; UC-002/E4). Pages of the root's repository there are refused (UC-002/E3); its other files stay in it.
+   */
+  private async ask(id: string, name: string, mount: string, input: Input): Promise<{ pages: { path: string; version: string }[]; dir?: string }> {
+    const root = mount === ROOT ? undefined : await this.row(id);
+    const own = await this.guides.ownPages(name, mount);
+    if (root?.state === "attached") {
+      if (own.pages.length) throw new HubError(409, `${mount} already has ${own.pages.length} page(s) of the root's repository, ${root.url}: move them out of it first`);
+    }
+    const dir = mount === ROOT ? join(this.dataDir, name, GUIDES_DIR) : root?.state === "attached" ? undefined : own.dir;
+    const pages = own.pages.length;
+    const files = dir ? Math.max(0, (await countFiles(dir)) - pages) : 0;
+    const why: string[] = [];
+    const extra: Record<string, unknown> = {};
+    if ((pages || files) && !input.confirm) {
+      why.push(`${mount || "the guides folder"} already has ${pages} page(s) and ${files} other file(s): confirm to move the pages to the trash (the other files are removed) and attach the repository`);
+      Object.assign(extra, { pages, files });
+    }
+    const shared = mount === ROOT || input.confirmAudience ? undefined : await this.hooks.sharedAt(name, mount);
+    if (shared) {
+      const who = shared.audience === "public" ? "public, so anyone" : `shared, so these groups (${shared.groups.join(", ")})`;
+      why.push(`${mount} is ${who} will read the repository's pages: confirm that to attach it`);
+      extra.audience = shared.audience;
+    }
+    if (why.length) throw new HubError(409, why.join("; "), extra);
+    return { pages: own.pages, dir };
   }
 
   private checkHost(host: string): Promise<void> {
@@ -857,13 +1210,13 @@ export class GitSources {
     if (input.credential === "none") return { kind: "none" };
     if (input.credential === "token") {
       if (input.token) return { kind: "token", token: input.token };
-      if (row?.token) return { kind: "token", token: this.secrets.openSource(id, "token", row.token, row.keyId) };
+      if (row?.token) return { kind: "token", token: this.secrets.openSource(row.sealId, "token", row.token, row.keyId) };
       throw new HubError(400, "token is required");
     }
     if (!row?.privateKey) throw new HubError(400, "generate a deploy key first and add its public half to the repository");
     const knownHosts = join(this.dataDir, STATE_DIR, id, "known_hosts");
     if (keepHosts) await mkdir(dirname(knownHosts), { recursive: true });
-    return { kind: "ssh", privateKey: this.secrets.openSource(id, "ssh", row.privateKey, row.keyId), knownHosts, keepHosts };
+    return { kind: "ssh", privateKey: this.secrets.openSource(row.sealId, "ssh", row.privateKey, row.keyId), knownHosts, keepHosts };
   }
 
   private run(auth: GitAuth) {
@@ -887,13 +1240,6 @@ export class GitSources {
     return { branch, defaultBranch, head };
   }
 
-  /** The pages in the guides folder now, with their versions, and how many other files it holds. */
-  private async held(ws: string, guides: string): Promise<{ pages: { path: string; version: string }[]; files: number }> {
-    const pages: { path: string; version: string }[] = [];
-    for (const p of pagesOf(await this.guides.tree(ws))) pages.push({ path: p.path, version: (await this.guides.get(ws, p.path)).version });
-    return { pages, files: Math.max(0, (await countFiles(guides)) - pages.length) };
-  }
-
   private async workspace(ws: unknown): Promise<{ id: string; name: string }> {
     const name = checkName("workspace", ws);
     const [row] = await this.db.select({ id: this.t.workspaces.id }).from(this.t.workspaces).where(eq(this.t.workspaces.name, name));
@@ -901,8 +1247,36 @@ export class GitSources {
     return { id: row.id, name };
   }
 
-  private async row(id: string): Promise<Row | undefined> {
-    const [row] = await this.db.select().from(this.t.gitSources).where(eq(this.t.gitSources.workspaceId, id));
+  /** The clone of source `row` of workspace `name`, on disk. */
+  private dirOf(name: string, row: Row): string {
+    return join(this.dataDir, name, ...cloneOf(row).split("/"));
+  }
+
+  /** The source of workspace `id` at `mount`, the root by default. */
+  private async row(id: string, mount = ROOT): Promise<Row | undefined> {
+    const g = this.t.docsSources;
+    const [row] = await this.db.select().from(g).where(and(eq(g.workspaceId, id), eq(g.mount, mount)));
     return row;
+  }
+
+  /** H14.5: the source `source` of workspace `id`, the root's by default. */
+  private async find(id: string, source?: string): Promise<Row | undefined> {
+    if (source === undefined) return this.row(id);
+    const g = this.t.docsSources;
+    const [row] = await this.db.select().from(g).where(and(eq(g.workspaceId, id), eq(g.id, source)));
+    return row;
+  }
+
+  /** The same; 404 when it isn't attached. */
+  private async attached(id: string, source?: string): Promise<Row> {
+    const row = await this.find(id, source);
+    if (row?.state !== "attached") throw noSource(source);
+    return row;
+  }
+
+  /** H14.1: the ids of a new source; its secrets are sealed with its own id. */
+  private newSource(workspaceId: string, mount: string): Pick<Row, "id" | "workspaceId" | "mount" | "sealId"> {
+    const id = randomUUID();
+    return { id, workspaceId, mount, sealId: id };
   }
 }

@@ -17,7 +17,7 @@ export const secretAad = (notebookId: string, r: SecretRef): string => `beepost-
 export const sharedAad = (workspaceId: string, name: string): string => `beepost-hub/workspace-env\0${workspaceId}\0${name}`;
 /** US-H7.5: the secrets of a git source: its token or deploy key; US-H7.6: its webhook secret. */
 export type SourceSecret = "token" | "ssh" | "webhook";
-/** What a git source's secret is bound to: its workspace and kind. US-H11.2: a spec repository's, to its own id and kind. */
+/** What a git source's secret is bound to: its seal id (H14.1) and kind. US-H11.2: a spec repository's, to its own id and kind. */
 export const sourceAad = (ownerId: string, kind: SourceSecret): string => `beepost-hub/git-source\0${ownerId}\0${kind}`;
 
 /** US-H11.7: what a member's forge token is bound to: the member, the forge and which of the two it is. */
@@ -116,20 +116,20 @@ export class SecretService {
         }
         return this.cipher.seal(plain, sourceAad(ownerId, kind));
       };
-      return [this.cipher.keyId, reseal("token", r.token), reseal("ssh", r.privateKey), reseal("webhook", r.webhookSecret), ownerId];
+      return [this.cipher.keyId, reseal("token", r.token), reseal("ssh", r.privateKey), reseal("webhook", r.webhookSecret)];
     };
-    const git = this.t.gitSources;
+    const git = this.t.docsSources;
     for (const r of await this.db.select().from(git).where(eq(git.keyId, previous.keyId))) {
       statements.push({
-        sql: "UPDATE git_sources SET key_id = ?, token = ?, private_key = ?, webhook_secret = ? WHERE workspace_id = ?",
-        params: resealGit(r.workspaceId, `workspace ${r.workspaceId}`, r),
+        sql: "UPDATE docs_sources SET key_id = ?, token = ?, private_key = ?, webhook_secret = ? WHERE id = ?",
+        params: [...resealGit(r.sealId, `workspace ${r.workspaceId}`, r), r.id],
       });
     }
     const specs = this.t.specRepos;
     for (const r of await this.db.select().from(specs).where(eq(specs.keyId, previous.keyId))) {
       statements.push({
         sql: "UPDATE spec_repos SET key_id = ?, token = ?, private_key = ?, webhook_secret = ? WHERE id = ?",
-        params: resealGit(r.id, `spec repository ${r.id}`, r),
+        params: [...resealGit(r.id, `spec repository ${r.id}`, r), r.id],
       });
     }
     // US-H11.7/AC7: the members' forge tokens.

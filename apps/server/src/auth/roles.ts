@@ -206,9 +206,13 @@ export const ACCESS: Readonly<Record<string, Access>> = {
   "API-TRASH-PURGE": "session",
   // US-H7.5/AC6: editors and viewers see the git source read-only; owners generate its deploy key, test, attach and detach it.
   "API-SOURCE-GET": "viewer",
+  // H14.3 (UC-002/RULE-03): every member lists the repositories, without their credentials.
+  "API-SOURCE-LIST": "viewer",
   "API-SOURCE-KEY": "owner",
   "API-SOURCE-TEST": "owner",
   "API-SOURCE-SET": "owner",
+  // H14.8 (UC-002/1a): owners attach a list of repositories at once.
+  "API-SOURCE-SET-MANY": "owner",
   "API-SOURCE-DELETE": "owner",
   // US-H7.6/AC1: editors pull the repository now.
   "API-SOURCE-PULL": "editor",

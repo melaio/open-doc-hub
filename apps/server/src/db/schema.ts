@@ -271,11 +271,16 @@ export const notifications = sqliteTable("notifications", {
   readAt: text("read_at"),
 }, (t) => [unique().on(t.userId, t.commentId)]);
 
-// US-H7.5: a workspace's git source (SCR-MANAGE-SOURCES). Its token and deploy key are sealed by SecretService like env
-// secrets (key_id: the key that sealed them); the content stays files in the guides folder.
-export const gitSources = sqliteTable("git_sources", {
-  workspaceId: text("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
-  /** "attached": the repo is the guides folder; "key": only a deploy key generated for it so far. */
+// US-H7.5, H14.1: a workspace's git sources (SCR-MANAGE-SOURCES), each at its own guide folder. Its token and deploy key are
+// sealed by SecretService like env secrets (key_id: the key that sealed them); the content stays files in the guides folder.
+export const docsSources = sqliteTable("docs_sources", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  /** The guide folder it is shown at; '' is the root. */
+  mount: text("mount").notNull(),
+  /** The owner id its secrets are sealed with (SecretService.sealSource): the workspace's for a carried-over source. */
+  sealId: text("seal_id").notNull(),
+  /** "attached": the repo is shown; "key": only a deploy key generated for it so far; "failed": its clone failed (H14.8). */
   state: text("state").notNull(),
   url: text("url").notNull(),
   branch: text("branch").notNull(),
@@ -295,11 +300,11 @@ export const gitSources = sqliteTable("git_sources", {
   updatedAt: text("updated_at").notNull(),
   /** US-H7.6/AC2: the secret API-SOURCE-WEBHOOK checks a push's signature with, sealed like the token (key_id). */
   webhookSecret: text("webhook_secret"),
-  /** US-H12.4: 1 while the guides are read only in the hub; 0, or null on a source attached before it: editable. */
+  /** US-H12.4: 1 while its guides are read only in the hub; 0, or null on a source attached before it: editable. */
   readOnly: integer("read_only"),
-});
+}, (t) => [unique().on(t.workspaceId, t.mount)]);
 
-// US-H7.6/AC6: a workspace's git sync events (the attach and each pull); SCR-MANAGE-SOURCES shows the last 20, older ones
+// US-H7.6/AC6: a git source's sync events (the attach and each pull); SCR-MANAGE-SOURCES shows the last 20, older ones
 // are deleted.
 export const gitSyncEvents = sqliteTable("git_sync_events", {
   id: text("id").primaryKey(),
@@ -312,6 +317,8 @@ export const gitSyncEvents = sqliteTable("git_sync_events", {
   commit: text("commit_id"),
   error: text("error"),
   at: text("at").notNull(),
+  /** H14.1: the docs source; none, from before docs_sources: the workspace's root. */
+  sourceId: text("source_id"),
 });
 
 // US-H11.2: a workspace's spec repositories (SCR-MANAGE-SPECREPOS); each one's bare clone is .spec-repos/<id>. A row with an
@@ -364,7 +371,7 @@ export const forgeAccounts = sqliteTable("forge_accounts", {
 export const sqliteTables = {
   workspaces, collections, notebooks, users, sessions, members, apiTokens, secretKeys, envSecrets, workspaceEnv, secretReveals,
   userGroups, userGroupMembers, docAudiences, siteSlugs, siteDomains, siteRedirects, docSlugs, docRedirects, publishEvents, trashItems,
-  commentThreads, comments, notifications, gitSources, gitSyncEvents, specRepos, specRules, forgeAccounts,
+  commentThreads, comments, notifications, docsSources, gitSyncEvents, specRepos, specRules, forgeAccounts,
 };
 
 const pgWorkspaces = pgTable("workspaces", {
@@ -583,8 +590,11 @@ const pgNotifications = pgTable("notifications", {
   readAt: pgText("read_at"),
 }, (t) => [pgUnique().on(t.userId, t.commentId)]);
 
-const pgGitSources = pgTable("git_sources", {
-  workspaceId: pgText("workspace_id").primaryKey().references(() => pgWorkspaces.id, { onDelete: "cascade" }),
+const pgDocsSources = pgTable("docs_sources", {
+  id: pgText("id").primaryKey(),
+  workspaceId: pgText("workspace_id").notNull().references(() => pgWorkspaces.id, { onDelete: "cascade" }),
+  mount: pgText("mount").notNull(),
+  sealId: pgText("seal_id").notNull(),
   state: pgText("state").notNull(),
   url: pgText("url").notNull(),
   branch: pgText("branch").notNull(),
@@ -603,7 +613,7 @@ const pgGitSources = pgTable("git_sources", {
   updatedAt: pgText("updated_at").notNull(),
   webhookSecret: pgText("webhook_secret"),
   readOnly: pgInteger("read_only"),
-});
+}, (t) => [pgUnique().on(t.workspaceId, t.mount)]);
 
 const pgGitSyncEvents = pgTable("git_sync_events", {
   id: pgText("id").primaryKey(),
@@ -613,6 +623,7 @@ const pgGitSyncEvents = pgTable("git_sync_events", {
   commit: pgText("commit_id"),
   error: pgText("error"),
   at: pgText("at").notNull(),
+  sourceId: pgText("source_id"),
 });
 
 const pgSpecRepos = pgTable("spec_repos", {
@@ -662,7 +673,7 @@ export const pgTables = {
   siteSlugs: pgSiteSlugs, siteDomains: pgSiteDomains, siteRedirects: pgSiteRedirects, docSlugs: pgDocSlugs, docRedirects: pgDocRedirects,
   publishEvents: pgPublishEvents, trashItems: pgTrashItems,
   commentThreads: pgCommentThreads, comments: pgComments, notifications: pgNotifications,
-  gitSources: pgGitSources, gitSyncEvents: pgGitSyncEvents, specRepos: pgSpecRepos, specRules: pgSpecRules, forgeAccounts: pgForgeAccounts,
+  docsSources: pgDocsSources, gitSyncEvents: pgGitSyncEvents, specRepos: pgSpecRepos, specRules: pgSpecRules, forgeAccounts: pgForgeAccounts,
 };
 
 /** The tables as SQL; the same statements run on SQLite and Postgres. */
@@ -874,7 +885,7 @@ export const DDL = [
     read_at text,
     UNIQUE (user_id, comment_id)
   )`,
-  // US-H7.5: the same statement on SQLite and Postgres (AC6).
+  // US-H7.5: the git sources before docs_sources (H14.1), only read by CARRY_OVER; the same statement on SQLite and Postgres.
   `CREATE TABLE IF NOT EXISTS git_sources (
     workspace_id text PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
     state text NOT NULL,
@@ -896,6 +907,33 @@ export const DDL = [
     webhook_secret text,
     read_only integer
   )`,
+  // H14.1: a workspace's docs sources, each at its own guide folder (mount; '' is the root); seal_id is the owner id its
+  // secrets were sealed with. The same statement on SQLite and Postgres.
+  `CREATE TABLE IF NOT EXISTS docs_sources (
+    id text PRIMARY KEY,
+    workspace_id text NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    mount text NOT NULL,
+    seal_id text NOT NULL,
+    state text NOT NULL,
+    url text NOT NULL,
+    branch text NOT NULL,
+    folder text,
+    credential text NOT NULL,
+    token text,
+    private_key text,
+    key_id text,
+    public_key text,
+    head text,
+    last_pull_at text,
+    last_push_at text,
+    last_error text,
+    attached_by text,
+    attached_at text,
+    updated_at text NOT NULL,
+    webhook_secret text,
+    read_only integer,
+    UNIQUE (workspace_id, mount)
+  )`,
   // US-H7.6/AC6: the git sync events, the same statement on SQLite and Postgres.
   `CREATE TABLE IF NOT EXISTS git_sync_events (
     id text PRIMARY KEY,
@@ -904,7 +942,8 @@ export const DDL = [
     result text NOT NULL,
     commit_id text,
     error text,
-    at text NOT NULL
+    at text NOT NULL,
+    source_id text
   )`,
   "CREATE INDEX IF NOT EXISTS git_sync_events_ws ON git_sync_events (workspace_id, at)",
   // US-H11.2: the spec repositories, the same statement on SQLite and Postgres.
@@ -1036,6 +1075,23 @@ export const ADDED_COLUMNS: readonly { table: string; column: string; type: stri
   { table: "git_sources", column: "webhook_secret", type: "text" },
   // US-H12.4/AC6: null on the sources attached before it, which stay editable.
   { table: "git_sources", column: "read_only", type: "integer" },
+  { table: "docs_sources", column: "read_only", type: "integer" },
+  // H14.1: the docs source of a sync event.
+  { table: "git_sync_events", column: "source_id", type: "text" },
   // US-H10.3: a workspace's favicon, on a workspace_brand table made by US-H10.2.
   { table: "workspace_brand", column: "favicon", type: "text" },
+];
+
+const SOURCE_COLUMNS = `state, url, branch, folder, credential, token, private_key, key_id, public_key, head, last_pull_at,
+  last_push_at, last_error, attached_by, attached_at, updated_at, webhook_secret, read_only`;
+
+/**
+ * H14.1: each row of git_sources becomes the workspace's source at the root, then goes, so a detached root never comes back.
+ * migrate() runs them in one transaction, after DDL and ADDED_COLUMNS; with git_sources empty they change nothing.
+ */
+export const CARRY_OVER: readonly string[] = [
+  `INSERT INTO docs_sources (id, workspace_id, mount, seal_id, ${SOURCE_COLUMNS})
+    SELECT workspace_id, workspace_id, '', workspace_id, ${SOURCE_COLUMNS} FROM git_sources
+    WHERE workspace_id NOT IN (SELECT workspace_id FROM docs_sources WHERE mount = '')`,
+  "DELETE FROM git_sources WHERE workspace_id IN (SELECT workspace_id FROM docs_sources WHERE mount = '')",
 ];

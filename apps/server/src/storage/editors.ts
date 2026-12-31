@@ -5,7 +5,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { AuthService, Principal } from "../auth/service";
 import type { Database, Statement } from "../db";
-import { idsOf } from "./audience";
+import { hasFolder, idsOf } from "./audience";
 import { HubError } from "./errors";
 import { folderOf, guidePath, type GuideNode, type GuideStore } from "./guides";
 import { checkName } from "./paths";
@@ -149,7 +149,8 @@ export class FolderEditors {
   private async locate(ws: unknown, folderIn: unknown): Promise<{ wsId: string; folder: string }> {
     const folder = guidePath(folderIn);
     const wsId = await this.workspaceId(checkName("workspace", ws));
-    await this.guides.kindOf(ws, folder, "folder");
+    // H14: kindOf refuses a folder a repository is attached at, or in, as it can't move; its editors can be limited.
+    if (!hasFolder(await this.guides.tree(ws), folder)) await this.guides.kindOf(ws, folder, "folder");
     return { wsId, folder };
   }
 

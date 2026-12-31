@@ -1,11 +1,14 @@
 // Names and paths on disk (US-H1.2/AC6): nothing a request names can leave $HUB_DATA_DIR/<workspace>/<collection>/.
-import { isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { HubError } from "./errors";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /** US-H2.1: the folder of a workspace's guides, `$HUB_DATA_DIR/<workspace>/guides/`; never a collection. */
 export const GUIDES_DIR = "guides";
+
+/** H14.2: `$HUB_DATA_DIR/<workspace>/sources/<source id>/` is the clone of a repository attached at a folder; never a collection. */
+export const SOURCES_DIR = "sources";
 
 /** US-H3.2: `$HUB_DATA_DIR/.trash/<id>/` holds a trashed workspace's or collection's folder (a dot folder: never scanned). */
 export const TRASH_DIR = ".trash";
@@ -45,6 +48,12 @@ export function notebookPath(file: unknown): string {
   const rel = segments.join("/");
   if (!rel.endsWith(".json")) throw new HubError(400, "a notebook file ends in .json");
   return rel;
+}
+
+/** Whether real path `abs` is `home` or inside it. */
+export function isUnder(home: string, abs: string): boolean {
+  const back = relative(home, abs);
+  return back !== ".." && !back.startsWith(`..${sep}`) && !isAbsolute(back);
 }
 
 /** The absolute path of `rel` under `root`; refused if it would land outside `root`. */

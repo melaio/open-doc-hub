@@ -269,9 +269,13 @@ const WORKSPACE_ROUTES: WorkspaceRoute[] = [
   // US-H7.5/AC6: viewers and editors read the git source; owners do the rest (a file:// URL answers 400 once past the
   // check, and with no repo attached the delete answers 404; sources.test.ts attaches real ones).
   { id: "API-SOURCE-GET", min: "viewer", ok: 200, req: () => ({ method: "GET", url: "/api/workspaces/w/source" }) },
+  // H14.3 (UC-002/AC11): every member lists the repositories; sources-many.test.ts checks that no secret is in the list.
+  { id: "API-SOURCE-LIST", min: "viewer", ok: 200, req: () => ({ method: "GET", url: "/api/workspaces/w/sources" }) },
   { id: "API-SOURCE-KEY", min: "owner", ok: 200, req: () => ({ method: "POST", url: "/api/workspaces/w/source/key" }) },
   { id: "API-SOURCE-TEST", min: "owner", ok: 400, req: () => ({ method: "POST", url: "/api/workspaces/w/source/test", payload: { url: "file:///srv/docs.git" } }) },
   { id: "API-SOURCE-SET", min: "owner", ok: 400, req: () => ({ method: "PUT", url: "/api/workspaces/w/source", payload: { url: "file:///srv/docs.git" } }) },
+  // H14.8: a list with no address answers 400 once past the check (sources-many.test.ts attaches real ones).
+  { id: "API-SOURCE-SET-MANY", min: "owner", ok: 400, req: () => ({ method: "POST", url: "/api/workspaces/w/sources/many", payload: { parent: "services", urls: [] } }) },
   { id: "API-SOURCE-DELETE", min: "owner", ok: 404, req: () => ({ method: "DELETE", url: "/api/workspaces/w/source" }) },
   // US-H7.6/AC1: editors pull; with no repo attached it answers 404 (sources-pull.test.ts attaches one).
   { id: "API-SOURCE-PULL", min: "editor", ok: 404, req: () => ({ method: "POST", url: "/api/workspaces/w/source/pull" }) },

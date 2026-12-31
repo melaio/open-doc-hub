@@ -47,7 +47,7 @@ const settingsIn = ({ audiences, slugs }: GuideTrashDeps, ws: string): MoveSetti
 };
 
 /** US-H4.6/AC1: a guide to the trash, for API-GUIDE-DELETE and the delete_guide tool; the trash item's id. */
-export async function trashGuide(deps: GuideTrashDeps, ws: string, path: string, opts: { ifMatch?: string; user?: string; who?: Principal }): Promise<string> {
+export async function trashGuide(deps: GuideTrashDeps, ws: string, path: string, opts: { ifMatch?: string; user?: string; who?: Principal; detach?: boolean }): Promise<string> {
   const { guides, search, slugs } = deps;
   // US-H5.5/AC3: a sibling's public URL may change when this page's is free: its old one redirects.
   const urls = await slugs?.guideUrls(ws);
@@ -58,7 +58,7 @@ export async function trashGuide(deps: GuideTrashDeps, ws: string, path: string,
   return item.id;
 }
 
-/** US-H4.6/AC3: a trashed guide back at its path, or at `to`, for API-TRASH-RESTORE. */
+/** US-H4.6/AC3: a trashed guide back at its path, or at `to`, for API-TRASH-RESTORE; `who` is the commit's author. */
 export async function restoreGuide(deps: GuideTrashDeps, e: TrashEntry, who: Principal, to?: unknown): Promise<TrashEntry> {
   const { guides, search, slugs } = deps;
   const urls = await slugs?.guideUrls(e.workspace);
@@ -97,8 +97,9 @@ export const guideRoutes: FastifyPluginAsync<Options> = async (app, { guides, se
 
   // API-GUIDE-SAVE — If-Match: the version the edit was made on (409 when it changed); If-None-Match: * creates it.
   // US-H7.7: on a workspace with a git repo it is a commit and a push, answered as `git` (AC1, AC4); a conflict with the
-  // remote answers 409 with `conflict: { path, remote, mine, version }` (AC3). UC-004: 403 when the folder's editors leave
-  // the caller out; API-GUIDE-CREATE too.
+  // remote answers 409 with `conflict: { path, remote, mine, version }` (AC3). H14.4: `git.mount` is the folder of the
+  // repository that took it, "" for the root's. UC-004: 403 when the folder's editors leave the caller out;
+  // API-GUIDE-CREATE too.
   app.put<{ Params: AtPath }>(`${base}/*`, { config: { apiId: "API-GUIDE-SAVE" } }, async (req, reply) => {
     const g = await guides.save(req.params.ws, req.params["*"], textOf(req.body), {
       ifMatch: first(req.headers["if-match"]),
@@ -160,8 +161,9 @@ export const guideRoutes: FastifyPluginAsync<Options> = async (app, { guides, se
   });
 
   // API-GUIDE-MOVE — { from, to, kind? }: renames or moves a page, or a folder and all it holds; their audiences follow
-  // (US-H5.2/AC4). A move that would change who reads it needs HUB_PUBLISH_ROLE. UC-004: 403 when a folder's
-  // editors leave the caller out at either end; a folder's own editors follow it.
+  // (US-H5.2/AC4). A move that would change who reads it needs HUB_PUBLISH_ROLE. H14.6: a page also moves to a folder of
+  // another repository; when it can't be removed from its old place, the error says it is at both paths. UC-004: 403 when
+  // a folder's editors leave the caller out at either end; a folder's own editors follow it.
   app.post<{ Params: At; Body: Record<string, unknown> | undefined }>("/api/workspaces/:ws/guides/move", { config: { apiId: "API-GUIDE-MOVE" } }, async (req) => {
     const ws = req.params.ws;
     const from = guidePath(req.body?.from);
@@ -172,6 +174,10 @@ export const guideRoutes: FastifyPluginAsync<Options> = async (app, { guides, se
     }
     // US-H5.5/AC3: the public URLs before the move, so the old ones redirect to the moved pages.
     const urls = slugs ? await slugs.guideUrls(ws) : undefined;
+    // US-H2.5/AC8: a move never fails because the index did.
+    const reindex = async (paths: string[]) => {
+      for (const p of paths) await search.guide(ws, p).catch(() => undefined);
+    };
     const moved = await guides.move(ws, from, to, principalOf(req), {
       kind: type,
       before: async (kind) => {
@@ -184,14 +190,16 @@ export const guideRoutes: FastifyPluginAsync<Options> = async (app, { guides, se
         await slugs?.movedGuide(ws, to, from, kind === "folder");
         if (kind === "folder") await editors.movedFolder(ws, to, from);
       },
+      copy: () => audiences.copiedGuide(ws, from, to),
+      uncopy: () => audiences.copiedGuide(ws, undefined, to),
+    }).catch(async (e: unknown) => {
+      if (type === "page") await reindex([from, to]);
+      throw e;
     });
     if (slugs && urls) await slugs.recordGuides(ws, urls, (p) => movedPath(p, from, to, moved.kind));
-    // US-H2.5/AC8: the old sections leave the index and the new ones come in; a move never fails because the index did.
+    // US-H2.5/AC8: the old sections leave the index and the new ones come in.
     const pairs = moved.kind === "page" ? [[from, to]] : pagesUnder(await guides.tree(ws), to).map((p) => [`${from}${p.slice(to.length)}`, p]);
-    for (const [was, now] of pairs) {
-      await search.guide(ws, was).catch(() => undefined);
-      await search.guide(ws, now).catch(() => undefined);
-    }
+    await reindex(pairs.flat());
     return moved;
   });
 

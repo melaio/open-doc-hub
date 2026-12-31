@@ -136,7 +136,7 @@ function guideKeys(type: "page" | "folder", path: string): string[] {
 
 const guideTarget = (key: string): AudienceTarget => (key === ALL_GUIDES ? { type: "guides" } : key.endsWith("/") ? { type: "folder", path: key.slice(0, -1) } : { type: "page", path: key });
 
-function hasFolder(nodes: GuideNode[], path: string): boolean {
+export function hasFolder(nodes: GuideNode[], path: string): boolean {
   return nodes.some((n) => n.kind === "group" && (n.path === path || (path.startsWith(`${n.path}/`) && hasFolder(n.children, path))));
 }
 
@@ -269,6 +269,23 @@ export class AudienceStore {
       });
     }
     statements.push(guideThreadsMoved(wsId, from, to, folder));
+    await this.database.batch(statements);
+  }
+
+  /**
+   * H14.6: while a page moves between two repositories it is at both paths: page `to` gets the own audience of page `from`,
+   * which keeps it, so neither copy is ever read under its folder's. Without `from`, `to` loses its own. One transaction.
+   */
+  async copiedGuide(ws: string, from: string | undefined, to: string): Promise<void> {
+    const wsId = await this.workspaceId(checkName("workspace", ws));
+    const statements: Statement[] = [{ sql: "DELETE FROM doc_audiences WHERE workspace_id = ? AND kind = 'guide' AND path = ?", params: [wsId, to] }];
+    if (from !== undefined) {
+      statements.push({
+        sql: "INSERT INTO doc_audiences (workspace_id, kind, path, audience, group_ids, op_key, updated_by, updated_at) "
+          + "SELECT workspace_id, kind, CAST(? AS TEXT), audience, group_ids, op_key, updated_by, updated_at FROM doc_audiences WHERE workspace_id = ? AND kind = 'guide' AND path = ?",
+        params: [to, wsId, from],
+      });
+    }
     await this.database.batch(statements);
   }
 
@@ -561,6 +578,23 @@ export class AudienceStore {
         return id !== undefined && (sight.all || ops?.has(id)) ? id : undefined;
       },
     };
+  }
+
+  /**
+   * H14.2 (API-SOURCE-SET): who beyond the members would read pages shown at guide folder `folder`, whether it is there yet
+   * or not: by its effective audience, or by one a folder that was in it left behind. undefined: members only.
+   */
+  async sharedAt(ws: unknown, folder: string): Promise<{ audience: "groups" | "public"; groups: string[] } | undefined> {
+    const wsId = await this.workspaceId(checkName("workspace", ws));
+    const a = this.t.docAudiences;
+    const rows = await this.db.select().from(a).where(and(eq(a.workspaceId, wsId), eq(a.kind, "guide")));
+    const by = new Map(rows.map((r) => [r.path, r]));
+    const nearest = guideKeys("folder", folder).map((k) => by.get(k)).find(Boolean);
+    const inIt = rows.filter((r) => r.path.endsWith("/") && r.path.startsWith(`${folder}/`) && r !== nearest);
+    const shared = [...(nearest ? [nearest] : []), ...inIt].filter((r) => audienceOf(r) !== "members");
+    if (!shared.length) return undefined;
+    if (shared.some((r) => audienceOf(r) === "public")) return { audience: "public", groups: [] };
+    return { audience: "groups", groups: [...(await this.groupNames(shared.flatMap((r) => idsOf(r.groupIds)))).values()] };
   }
 
   /** The row of the target's effective audience; undefined: none, so members. */

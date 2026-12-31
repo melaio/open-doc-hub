@@ -1,4 +1,5 @@
-// US-H7.6/AC4 (spec H7 NFR "One writer"): the git work of a workspace runs one job at a time, in the order asked. Pulls are
+// US-H7.6/AC4 (spec H7 NFR "One writer"): the git work of one key, a repository, runs one job at a time, in the order asked;
+// that of another key doesn't wait for it (UC-003/RULE-02). Pulls are
 // coalesced: a pull asked while another one still waits for its turn joins it, so a burst of calls runs the pull in
 // progress and at most one more.
 export class GitQueue {
@@ -34,5 +35,26 @@ export class GitQueue {
   /** Resolves once no job is queued or running. */
   async idle(): Promise<void> {
     while (this.tails.size) await Promise.all([...this.tails.values()]);
+  }
+}
+
+/** H14.5: runs at most `size` tasks at once; the others wait, in the order asked. */
+export class Slots {
+  private readonly waiting: (() => void)[] = [];
+  private busy = 0;
+
+  constructor(private readonly size: number) {}
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    if (this.busy < this.size) this.busy++;
+    else await new Promise<void>((resolve) => this.waiting.push(resolve));
+    try {
+      return await task();
+    } finally {
+      // The next one takes this slot over.
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.busy--;
+    }
   }
 }

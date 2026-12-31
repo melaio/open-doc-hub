@@ -1,7 +1,8 @@
 // SCR-MANAGE-SOURCES — where a workspace's docs come from (US-H7.1): its git repository, which owners attach, test and
 // detach here (US-H7.5; editors and viewers see it read-only), and its API sources (collections), which editors add and
 // whose OpenAPI document they import (SCR-COLLECTION-IMPORT-OPENAPI). US-H7.6: editors pull the repository now, owners
-// copy its webhook, everyone sees its last sync events. (API-SOURCE-GET, API-SOURCE-KEY, API-SOURCE-TEST, API-SOURCE-SET,
+// copy its webhook, everyone sees its last sync events. H14.7: everyone sees every repository of the workspace, the one at
+// the root and those in folders. H14.8: owners attach a list of them at once. (API-SOURCE-LIST, API-SOURCE-SET-MANY, API-SOURCE-GET, API-SOURCE-KEY, API-SOURCE-TEST, API-SOURCE-SET,
 // API-SOURCE-DELETE, API-SOURCE-PULL, API-SOURCE-WEBHOOK-GET, API-SOURCE-EVENTS, API-WORKSPACE-LIST, API-COLLECTION-LIST,
 // API-COLLECTION-CREATE) US-H12.4/AC1: owners make the repository read only in the hub, when attaching it and later.
 import { useState, type FormEvent } from "react";
@@ -351,11 +352,127 @@ function AttachForm({ ws, deployKey, onChanged }: { ws: string; deployKey: strin
   );
 }
 
+/**
+ * H14.8 (UC-002/1a): an owner pastes the addresses of repositories that share a token; the answer says for each one where it
+ * goes or why it is refused. They are fetched after it, so the list above is read again on request.
+ */
+function AttachListForm({ ws, onChanged }: { ws: string; onChanged(): void }) {
+  const [text, setText] = useState("");
+  const [parent, setParent] = useState("");
+  const [token, setToken] = useState("");
+  const [branch, setBranch] = useState("");
+  const [folder, setFolder] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [results, setResults] = useState<Awaited<ReturnType<typeof api.attachSources>>["results"]>();
+  const urls = text.split(/\s+/).filter(Boolean);
+
+  async function attach(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    setResults(undefined);
+    try {
+      const r = await api.attachSources(ws, {
+        parent: parent.trim(),
+        urls,
+        ...(token ? { token } : {}),
+        ...(branch.trim() ? { branch: branch.trim() } : {}),
+        ...(folder.trim() ? { folder: folder.trim() } : {}),
+      });
+      setResults(r.results);
+      setToken("");
+      onChanged();
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="form-stack" aria-label="Attach a list of repositories" onSubmit={(e) => void attach(e)}>
+      <h3>Attach a list of repositories</h3>
+      <label className="field-col">
+        Addresses, one per line (100 at most)
+        <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder="https://git.example.com/acme/billing.git" required />
+      </label>
+      <label className="field-col">
+        Parent folder
+        <input value={parent} onChange={(e) => setParent(e.target.value)} placeholder="services (each is shown at services/its name)" />
+      </label>
+      <label className="field-col">
+        Shared token
+        <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="empty for public repositories" />
+      </label>
+      <label className="field-col">
+        Branch of each
+        <input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="each one's default branch" />
+      </label>
+      <label className="field-col">
+        Docs folder in each
+        <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="docs/ (optional: the whole repository)" />
+      </label>
+      <div><button className="btn primary" disabled={busy || !urls.length}>Attach the list</button></div>
+      {error && <p className="error small" role="alert">{error}</p>}
+      {results && (
+        <div role="status">
+          <ul aria-label="Results">
+            {results.map((r, i) => (
+              <li key={i}><code>{r.url}</code>: {r.error ? <span className="error">{r.error}</span> : <>being fetched, to be shown at {r.mount}</>}</li>
+            ))}
+          </ul>
+          <button type="button" className="btn" onClick={onChanged}>Refresh the repositories</button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+/**
+ * H14.7 (UC-002/AC13): every repository of the workspace, a failing one marked in words and colour (API-SOURCE-LIST).
+ * H14.8: owners remove one that was never attached, its clone having failed (API-SOURCE-DELETE).
+ */
+function Repositories({ ws, sources, owner, onChanged }: { ws: string; sources: api.GitSourceListed[]; owner: boolean; onChanged(): void }) {
+  const [error, setError] = useState<string>();
+  const remove = (id: string) => api.removeSource(ws, id).then(() => { setError(undefined); onChanged(); }, (e) => setError(messageOf(e)));
+  return (
+    <>
+      {error && <p className="error small" role="alert">{error}</p>}
+      <div className="table-wrap">
+        <table aria-label="Repositories">
+          <thead>
+            <tr><th>Folder</th><th>Repository</th><th>Last pull</th><th>Last error</th></tr>
+          </thead>
+          <tbody>
+            {sources.map((s) => (
+              <tr key={s.id}>
+                <td>{s.mount || "the root"}</td>
+                <td><code>{s.url}</code></td>
+                <td>{when(s.lastPullAt)}</td>
+                {s.lastError ? (
+                  <td className="error">
+                    <span className="pill bad-pill">Failing</span> {s.lastError}
+                    {owner && !s.attachedAt && <> <button type="button" className="btn" aria-label={`Remove ${s.mount}`} onClick={() => void remove(s.id)}>Remove</button></>}
+                  </td>
+                ) : <td>none</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 export function SourcesScreen() {
   const { ws = "" } = useParams();
   const workspace = useWorkspace(ws);
   const collections = useLoad(() => api.listCollections(ws), [ws]);
   const git = useLoad(() => api.getSource(ws), [ws]);
+  const sources = useLoad(() => api.listSources(ws), [ws]);
+  const listed = sources.data?.sources ?? [];
+  const reloadGit = () => { git.reload(); sources.reload(); };
   const role = workspace.data?.role;
   const canEdit = atLeast(role, "editor");
   const isOwner = role === "owner";
@@ -376,15 +493,18 @@ export function SourcesScreen() {
               <h2>Git repository</h2>
               <p>Keep guides in sync with a Git repository via pull, push and webhooks.</p>
             </div>
-            {git.data?.source && <span className="pill ok-pill">Connected</span>}
+            {listed.some((s) => s.attachedAt) && <span className="pill ok-pill">Connected</span>}
           </div>
           <div className="section-card-body">
+            {sources.error && <p className="error small" role="alert">{sources.error}</p>}
+            {sources.data && listed.length === 0 && <p className="muted">No git repository is attached to this workspace.</p>}
+            {listed.length > 0 && <Repositories ws={ws} sources={listed} owner={isOwner} onChanged={sources.reload} />}
+            {listed.some((s) => s.mount) && (git.data?.source || isOwner) && <h3>At the root</h3>}
             {git.error && <p className="error small" role="alert">{git.error}</p>}
-            {git.data?.source
-              ? <AttachedSource ws={ws} source={git.data.source} owner={isOwner} editor={canEdit} onChanged={git.reload} />
-              : <p className="muted">No git repository is attached to this workspace.</p>}
+            {git.data?.source && <AttachedSource ws={ws} source={git.data.source} owner={isOwner} editor={canEdit} onChanged={reloadGit} />}
             {workspace.data && !isOwner && <p className="muted small">Read-only: only owners of this workspace manage its git repository.</p>}
-            {isOwner && git.data && !git.data.source && <AttachForm ws={ws} deployKey={git.data.deployKey} onChanged={git.reload} />}
+            {isOwner && git.data && !git.data.source && <AttachForm ws={ws} deployKey={git.data.deployKey} onChanged={reloadGit} />}
+            {isOwner && <AttachListForm ws={ws} onChanged={sources.reload} />}
           </div>
         </section>
         <section className="section-card" aria-label="API sources">

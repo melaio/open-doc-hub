@@ -219,9 +219,10 @@ export async function buildApp(opts: HubOptions): Promise<FastifyInstance> {
     // US-H7.5: SCR-MANAGE-SOURCES's git repository; made before the search index is built, as GuideStore reads the docs
     // from its folder. Attaching moves the pages already there to the trash, then the index is rebuilt.
     const sources = new GitSources(database, dataDir, secrets, guides, opts.git ?? {}, {
-      trashPage: async (ws, path, version, user) => {
-        await trashGuide({ guides, search, audiences, slugs }, ws, path, { ifMatch: version, user });
+      trashPage: async (ws, path, version, user, detach) => {
+        await trashGuide({ guides, search, audiences, slugs }, ws, path, { ifMatch: version, user, detach });
       },
+      sharedAt: (ws, folder) => audiences.sharedAt(ws, folder),
       changed: async () => {
         await search.reindex();
       },

@@ -270,14 +270,14 @@ describe("US-H7.5/AC3 API-SOURCE-GET and the stored credential", () => {
     expect(got.json()).toEqual({
       source: {
         url, branch: "main", folder: null, credential: "token", publicKey: null, lastPullAt: expect.any(String), lastPushAt: null,
-        head: heads.secret!.main, lastError: null, attachedAt: expect.any(String), attachedBy: expect.any(String), readOnly: false,
+        head: heads.secret!.main, lastError: null, warning: null, attachedAt: expect.any(String), attachedBy: expect.any(String), readOnly: false,
       },
       deployKey: null,
     });
     expect(got.body).not.toContain(TOKEN);
     const database = hub.app.store.database;
     const rows = await database.query<{ url: string; token: string | null; private_key: string | null; key_id: string | null }>(
-      "SELECT url, token, private_key, key_id FROM git_sources",
+      "SELECT url, token, private_key, key_id FROM docs_sources",
     );
     const row = rows.find((r) => r.url === url)!;
     expect(row.token).toBeTruthy();
@@ -486,7 +486,7 @@ describe("US-H12.4/AC6 sources attached before the setting", () => {
 
     // The table as an earlier hub left it, then this hub's start-up migration.
     const { database } = hub.app.store;
-    await database.exec("ALTER TABLE git_sources DROP COLUMN read_only");
+    await database.exec("ALTER TABLE docs_sources DROP COLUMN read_only");
     await database.migrate();
     expect(await source()).toMatchObject({ url: remote("plain"), readOnly: false });
     const read = await admin({ method: "GET", url: "/api/workspaces/before/guides/guide" });
@@ -495,6 +495,15 @@ describe("US-H12.4/AC6 sources attached before the setting", () => {
     });
     expect(saved.statusCode, saved.body).toBe(200);
     expect(saved.json().git).toMatchObject({ commit: expect.stringMatching(/^[0-9a-f]{40}$/), pushed: true });
+  });
+
+  it("H14.1 a read-only source of the old table is still read only once it is carried over", async () => {
+    await workspace(admin, "carried");
+    const { database } = hub.app.store;
+    await database.exec(`INSERT INTO git_sources (workspace_id, state, url, branch, credential, updated_at, read_only)
+      SELECT id, 'attached', '${remote("plain")}', 'main', 'none', '2026-01-02T03:04:05.000Z', 1 FROM workspaces WHERE name = 'carried'`);
+    await database.migrate();
+    expect((await admin({ method: "GET", url: src("carried") })).json().source).toMatchObject({ url: remote("plain"), readOnly: true });
   });
 });
 
@@ -547,7 +556,7 @@ describe("US-H7.5/AC6 roles, X-Api-Id, ACCESS and the table", () => {
   it("the git_sources table is created on this database (CI runs the file on SQLite and on Postgres)", async () => {
     const database = hub.app.store.database;
     expect(["sqlite", "postgres"]).toContain(database.dialect);
-    const rows = await database.query<{ workspace_id: string; state: string }>("SELECT workspace_id, state FROM git_sources");
+    const rows = await database.query<{ workspace_id: string; state: string }>("SELECT workspace_id, state FROM docs_sources");
     expect(rows.some((r) => r.state === "attached")).toBe(true);
   });
 });

@@ -3,7 +3,7 @@ import { createClient } from "@libsql/client";
 import { drizzle as drizzleSqlite, type LibSQLDatabase } from "drizzle-orm/libsql";
 import { drizzle as drizzlePg } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { ADDED_COLUMNS, DDL, pgTables, sqliteTables } from "./schema";
+import { ADDED_COLUMNS, CARRY_OVER, DDL, pgTables, sqliteTables } from "./schema";
 
 export type Tables = typeof sqliteTables;
 /**
@@ -25,7 +25,7 @@ export interface Database {
   dialect: "sqlite" | "postgres";
   db: Db;
   t: Tables;
-  /** Creates the tables that don't exist yet. */
+  /** Creates the tables and columns that don't exist yet, and carries the old git sources over (H14.1). */
   migrate(): Promise<void>;
   /** US-H2.5: a raw statement (the search index's FTS5 / Postgres tables), run as it is. */
   exec(statement: string): Promise<void>;
@@ -57,6 +57,9 @@ export async function openDatabase(url: string): Promise<Database> {
       async migrate() {
         for (const statement of DDL) await client.unsafe(statement);
         for (const c of ADDED_COLUMNS) await client.unsafe(`ALTER TABLE ${c.table} ADD COLUMN IF NOT EXISTS ${c.column} ${c.type}`);
+        await client.begin(async (tx) => {
+          for (const statement of CARRY_OVER) await tx.unsafe(statement);
+        });
       },
       async batch(statements: Statement[]) {
         await client.begin(async (tx) => {
@@ -90,6 +93,7 @@ export async function openDatabase(url: string): Promise<Database> {
         const columns = await client.execute(`PRAGMA table_info(${c.table})`);
         if (!columns.rows.some((r) => r.name === c.column)) await client.execute(`ALTER TABLE ${c.table} ADD COLUMN ${c.column} ${c.type}`);
       }
+      await client.batch([...CARRY_OVER], "write");
     },
     async batch(statements: Statement[]) {
       await client.batch(statements.map((s) => ({ sql: s.sql, args: (s.params ?? []) as never[] })), "write");
