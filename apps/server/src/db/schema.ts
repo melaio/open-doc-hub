@@ -159,6 +159,14 @@ export const siteSlugs = sqliteTable("site_slugs", {
   updatedAt: text("updated_at").notNull(),
 });
 
+// US-H12.5: the domain a workspace's public site has for itself, unique on the hub (storage/slugs.ts).
+export const siteDomains = sqliteTable("site_domains", {
+  workspaceId: text("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  domain: text("domain").notNull().unique(),
+  updatedBy: text("updated_by"),
+  updatedAt: text("updated_at").notNull(),
+});
+
 // US-H5.5: an old site slug, redirecting to its workspace's current site.
 export const siteRedirects = sqliteTable("site_redirects", {
   slug: text("slug").primaryKey(),
@@ -355,7 +363,7 @@ export const forgeAccounts = sqliteTable("forge_accounts", {
 
 export const sqliteTables = {
   workspaces, collections, notebooks, users, sessions, members, apiTokens, secretKeys, envSecrets, workspaceEnv, secretReveals,
-  userGroups, userGroupMembers, docAudiences, siteSlugs, siteRedirects, docSlugs, docRedirects, publishEvents, trashItems,
+  userGroups, userGroupMembers, docAudiences, siteSlugs, siteDomains, siteRedirects, docSlugs, docRedirects, publishEvents, trashItems,
   commentThreads, comments, notifications, gitSources, gitSyncEvents, specRepos, specRules, forgeAccounts,
 };
 
@@ -486,6 +494,13 @@ const pgDocAudiences = pgTable("doc_audiences", {
 const pgSiteSlugs = pgTable("site_slugs", {
   workspaceId: pgText("workspace_id").primaryKey().references(() => pgWorkspaces.id, { onDelete: "cascade" }),
   slug: pgText("slug").notNull().unique(),
+  updatedBy: pgText("updated_by"),
+  updatedAt: pgText("updated_at").notNull(),
+});
+
+const pgSiteDomains = pgTable("site_domains", {
+  workspaceId: pgText("workspace_id").primaryKey().references(() => pgWorkspaces.id, { onDelete: "cascade" }),
+  domain: pgText("domain").notNull().unique(),
   updatedBy: pgText("updated_by"),
   updatedAt: pgText("updated_at").notNull(),
 });
@@ -644,7 +659,7 @@ export const pgTables = {
   users: pgUsers, sessions: pgSessions, members: pgMembers, apiTokens: pgApiTokens,
   secretKeys: pgSecretKeys, envSecrets: pgEnvSecrets, workspaceEnv: pgWorkspaceEnv, secretReveals: pgSecretReveals,
   userGroups: pgUserGroups, userGroupMembers: pgUserGroupMembers, docAudiences: pgDocAudiences,
-  siteSlugs: pgSiteSlugs, siteRedirects: pgSiteRedirects, docSlugs: pgDocSlugs, docRedirects: pgDocRedirects,
+  siteSlugs: pgSiteSlugs, siteDomains: pgSiteDomains, siteRedirects: pgSiteRedirects, docSlugs: pgDocSlugs, docRedirects: pgDocRedirects,
   publishEvents: pgPublishEvents, trashItems: pgTrashItems,
   commentThreads: pgCommentThreads, comments: pgComments, notifications: pgNotifications,
   gitSources: pgGitSources, gitSyncEvents: pgGitSyncEvents, specRepos: pgSpecRepos, specRules: pgSpecRules, forgeAccounts: pgForgeAccounts,
@@ -774,6 +789,12 @@ export const DDL = [
   `CREATE TABLE IF NOT EXISTS site_slugs (
     workspace_id text PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
     slug text NOT NULL UNIQUE,
+    updated_by text,
+    updated_at text NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS site_domains (
+    workspace_id text PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+    domain text NOT NULL UNIQUE,
     updated_by text,
     updated_at text NOT NULL
   )`,

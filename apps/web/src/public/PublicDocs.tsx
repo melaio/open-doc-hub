@@ -7,6 +7,7 @@
 // API-PUBLIC-PAGE gives, and a link to a private page is plain text.
 // US-H12.1: a site with languages shows one at a time, the page's: its folder's pages in the menu beside those in no
 // language, its results in the search, and a switch to the same page in another one.
+// US-H12.5: on the site's own domain (`own`, from App.tsx) its URLs have no site slug, and nothing leads to the hub's app.
 // Calls: API-PUBLIC-TREE, API-PUBLIC-PAGE, API-PUBLIC-SEARCH, API-PUBLIC-MARKDOWN (View as Markdown), API-PUBLIC-ASSET
 // (images and files).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
@@ -67,14 +68,14 @@ function Guides({ site, nodes, pages }: { site: string; nodes: GuideNode[]; page
   );
 }
 
-function Endpoints({ site, slug, nodes }: { site: string; slug: string; nodes: RefNode[] }) {
+function Endpoints({ api, nodes }: { api: string; nodes: RefNode[] }) {
   return (
     <ul>
       {nodes.map((n) => (n.kind === "group" ? (
-        <li key={`g:${n.path}`}><span className="tree-group">{n.name}</span><Endpoints site={site} slug={slug} nodes={n.children} /></li>
+        <li key={`g:${n.path}`}><span className="tree-group">{n.name}</span><Endpoints api={api} nodes={n.children} /></li>
       ) : (
         <li key={n.id}>
-          <NavLink to={publicEndpointUrl(site, slug, n.method, n.path)} end><span className={`mb ${n.method.toLowerCase()}`}>{n.method}</span>{n.name}</NavLink>
+          <NavLink to={publicEndpointUrl(api, n.method, n.path)} end><span className={`mb ${n.method.toLowerCase()}`}>{n.method}</span>{n.name}</NavLink>
         </li>
       )))}
     </ul>
@@ -113,13 +114,14 @@ function PageView({ site, page, article }: { site: string; page: PublicPage; art
   );
 }
 
-export function PublicDocs() {
-  const { site = "", "*": rest = "" } = useParams();
+export function PublicDocs({ own: ownSite }: { own?: string }) {
+  const { site: named = "", "*": rest = "" } = useParams();
+  const site = ownSite ?? named;
   const { pathname, hash, key } = useLocation();
   const navigate = useNavigate();
   const { user } = useSession();
   const path = rest.replace(/\/+$/, "");
-  const reserved = RESERVED_SITES.has(site.toLowerCase());
+  const reserved = ownSite === undefined && RESERVED_SITES.has(site.toLowerCase());
   const tree = useLoad(() => (reserved ? Promise.resolve(undefined) : getPublicTree(site)), [site, reserved]);
   // The last page stays until the next one comes, so each is kept with the address it was loaded for.
   const at = `${site}/${path}`;
@@ -208,7 +210,7 @@ export function PublicDocs() {
       <div {...brandProps(tree.data?.brand)}>
         <header className="portal-top">
           <div className="portal-bar">
-            <Link to={`/${encodeURIComponent(site)}`} className="logo"><BrandMark brand={tree.data?.brand} fallback={site} /></Link>
+            <Link to={ownSite === undefined ? `/${encodeURIComponent(site)}` : "/"} className="logo"><BrandMark brand={tree.data?.brand} fallback={site} /></Link>
             <form className="portal-search" role="search" onSubmit={(e) => void find(e)}>
               <input type="search" aria-label="Search these docs" placeholder="Search these docs" value={q} onChange={(e) => setQ(e.target.value)} />
             </form>
@@ -219,9 +221,9 @@ export function PublicDocs() {
                 </select>
               )}
               <ThemeToggle />
-              {user
+              {ownSite === undefined && (user
                 ? <Link to="/" className="btn ghost small">Your workspaces</Link>
-                : <Link to="/login" state={{ from: pathname }} className="btn ghost small">Sign in</Link>}
+                : <Link to="/login" state={{ from: pathname }} className="btn ghost small">Sign in</Link>)}
             </div>
           </div>
         </header>
@@ -236,7 +238,7 @@ export function PublicDocs() {
                     {tree.data.apis.map((a) => (
                       <li key={a.collection}>
                         <NavLink to={a.url ?? publicApiUrl(site, a.slug)} end>{a.title}</NavLink>
-                        {col === a.slug && refTree && <Endpoints site={site} slug={a.slug} nodes={refTree} />}
+                        {col === a.slug && refTree && <Endpoints api={a.url ?? publicApiUrl(site, a.slug)} nodes={refTree} />}
                       </li>
                     ))}
                   </ul>

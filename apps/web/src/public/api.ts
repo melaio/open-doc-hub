@@ -30,8 +30,8 @@ const seg = (path: string): string => path.split("/").map(enc).join("/");
 export const publicGuideUrl = (site: string, path: string): string => `/${enc(site)}/${seg(path)}`;
 /** An API's public URL from its slug. */
 export const publicApiUrl = (site: string, slug: string): string => `/${enc(site)}/api/${enc(slug)}`;
-export const publicEndpointUrl = (site: string, slug: string, method: string, path: string): string =>
-  `${publicApiUrl(site, slug)}/${method.toUpperCase()}${seg(path)}`;
+/** An endpoint's, from its API's URL. */
+export const publicEndpointUrl = (apiUrl: string, method: string, path: string): string => `${apiUrl}/${method.toUpperCase()}${seg(path)}`;
 
 // API-PUBLIC-TREE
 export async function getPublicTree(site: string): Promise<PublicTree> {

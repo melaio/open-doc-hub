@@ -128,6 +128,8 @@ export const ACCESS: Readonly<Record<string, Access>> = {
   "API-SITE-SLUG-GET": "viewer",
   "API-SITE-SLUG-SET": "editor",
   "API-PAGE-SLUG-SET": "editor",
+  // US-H12.5: a site's domain also needs DNS and the proxy, so org admins set it.
+  "API-SITE-DOMAIN-SET": "admin",
   // US-H5.6/AC2: only owners read who changed audiences and slugs.
   "API-PUBLISH-HISTORY": "owner",
   // US-H6.1: every member reads and writes comments; only its author edits one, and its author or an owner deletes it

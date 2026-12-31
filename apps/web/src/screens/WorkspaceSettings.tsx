@@ -3,7 +3,8 @@
 // API-MEMBER-LIST, API-WORKSPACE-TRANSFER, API-WORKSPACE-DELETE, API-COLLECTION-DELETE; US-H3.1/AC5, US-H3.2/AC6).
 // Owners reach it from SCR-WORKSPACE-LIST and the Manage side bar. US-H5.5/AC5: the public site's slug
 // (API-SITE-SLUG-GET, API-SITE-SLUG-SET). US-H5.6/AC3: SCR-PUBLISH-HISTORY (API-PUBLISH-HISTORY). US-H10.2/AC3: the
-// Branding section (API-BRAND-GET, API-BRAND-SET).
+// Branding section (API-BRAND-GET, API-BRAND-SET). US-H12.5/AC1: the public site's own domain, for org admins
+// (API-SITE-DOMAIN-SET).
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import * as api from "../api";
@@ -64,12 +65,16 @@ export function WorkspaceSettings() {
   const [gone, setGone] = useState("");
   const [error, setError] = useState<string>();
   const [siteSlug, setSiteSlug] = useState("");
+  const [domain, setDomain] = useState("");
   const role = workspace.data?.role;
   const isOwner = role === "owner";
   const others = (members.data ?? []).filter((m) => m.id !== user?.id);
   const site = useLoad(() => (isOwner ? api.getSite(ws) : Promise.resolve(undefined)), [ws, isOwner]);
 
-  useEffect(() => { setSiteSlug(site.data?.own ? site.data.slug ?? "" : ""); }, [site.data]);
+  useEffect(() => {
+    setSiteSlug(site.data?.own ? site.data.slug ?? "" : "");
+    setDomain(site.data?.domain ?? "");
+  }, [site.data]);
 
   async function act(change: () => Promise<void>) {
     setError(undefined);
@@ -94,6 +99,14 @@ export function WorkspaceSettings() {
     e.preventDefault();
     void act(async () => {
       await api.setSite(ws, siteSlug.trim() || null);
+      site.reload();
+    });
+  }
+
+  // US-H12.5/AC1: null removes the domain; the hub's own address of the site then works again.
+  function saveDomain(next: string | null) {
+    void act(async () => {
+      await api.setSiteDomain(ws, next);
       site.reload();
     });
   }
@@ -146,7 +159,7 @@ export function WorkspaceSettings() {
                 <>
                   <p className="muted">
                     {site.data.url
-                      ? <>Public pages are at <a href={site.data.url} target="_blank" rel="noreferrer">{site.data.url}</a>{site.data.own ? "" : ", from the workspace's name"}.</>
+                      ? <>Public pages are at <a href={site.data.url} target="_blank" rel="noreferrer">{site.data.url}</a>{site.data.own || site.data.domain ? "" : ", from the workspace's name"}.</>
                       : "This workspace has no site address yet: set a slug."}
                   </p>
                   {!site.data.publicDocs && <p className="muted small">Public docs are off on this hub; the slug is kept for when an org admin turns them on.</p>}
@@ -155,6 +168,16 @@ export function WorkspaceSettings() {
                     <button className="btn" disabled={!site.data.canSet || siteSlug.trim() === (site.data.own ? site.data.slug ?? "" : "")}>Save site slug</button>
                   </form>
                   <p className="muted small">3–40 characters of a–z, 0–9 and -. The old address keeps working: it redirects to the new one.</p>
+                  {user?.admin && (
+                    <>
+                      <form className="inline" onSubmit={(e) => { e.preventDefault(); saveDomain(domain.trim() || null); }}>
+                        <input aria-label="Domain" placeholder="docs.example.com" value={domain} onChange={(e) => setDomain(e.target.value)} />
+                        <button className="btn" disabled={domain.trim() === (site.data.domain ?? "")}>Save domain</button>
+                        {site.data.domain && <button type="button" className="btn danger" onClick={() => saveDomain(null)}>Remove domain</button>}
+                      </form>
+                      <p className="muted small">Optional. Point its DNS at your reverse proxy first: once saved, the site's address on this hub redirects to the domain.</p>
+                    </>
+                  )}
                 </>
               )}
             </section>

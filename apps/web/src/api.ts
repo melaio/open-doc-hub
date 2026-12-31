@@ -211,8 +211,8 @@ export const listCollections = async (ws: string): Promise<Collection[]> =>
 export const createCollection = (ws: string, name: string): Promise<Collection> =>
   json(send("POST", `${wsUrl(ws)}/collections`, { json: { name } }));
 
-/** US-H5.5: a workspace's public site: its slug (null: none yet), whether it set it itself, and the site's URL. */
-export interface SiteSlug { slug: string | null; own: boolean; url: string | null; publicDocs: boolean; canSet: boolean }
+/** US-H5.5: a workspace's public site: its slug (null: none yet), whether it set it itself, and the site's URL. US-H12.5: domain, its own one. */
+export interface SiteSlug { slug: string | null; own: boolean; domain?: string | null; url: string | null; publicDocs: boolean; canSet: boolean }
 /** US-H5.6: an audience as the history keeps it (a group's name null once it is deleted); null: none of its own. */
 export type AudienceValue = { audience: string; groups: { id: string; name: string | null }[] };
 /** US-H5.6: a slug as the history keeps it: the one in use and whether it was the target's own. */
@@ -233,6 +233,9 @@ export const getSite = (ws: string): Promise<SiteSlug> => json(send("GET", `${ws
 
 // API-SITE-SLUG-SET — slug null: back to the workspace's name
 export const setSite = (ws: string, slug: string | null): Promise<SiteSlug> => json(send("PUT", `${wsUrl(ws)}/site`, { json: { slug } }));
+
+// API-SITE-DOMAIN-SET — domain null: removes it; org admins only (US-H12.5)
+export const setSiteDomain = (ws: string, domain: string | null): Promise<SiteSlug> => json(send("PUT", `${wsUrl(ws)}/site/domain`, { json: { domain } }));
 
 // API-PUBLISH-HISTORY — who changed which audience or slug and when, newest first, 50 a page; owners only (US-H5.6)
 export const publishHistory = (ws: string, page = 1): Promise<PublishPage> => json(send("GET", `${wsUrl(ws)}/publish/history?page=${page}`));

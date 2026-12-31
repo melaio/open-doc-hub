@@ -44,12 +44,22 @@ const DUO = {
   languages: [{ tag: "vi", name: "Tiếng Việt", url: "/duo/vi/start" }, { tag: "en", name: "English", url: "/duo/en/start" }],
 };
 
+/** US-H12.5: the site solo as the hub answers on its own domain: URLs without the site. */
+const SOLO = {
+  site: "solo", brand: null, pages: { one: "/one" }, guides: [{ kind: "page", path: "one", title: "Solo one" }],
+  apis: [{ collection: "billing", title: "Billing", version: "1", category: null, slug: "billing", url: "/api/billing" }],
+};
+
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 async function hub(input: RequestInfo | URL): Promise<Response> {
   const { pathname, searchParams } = new URL(String(input), "http://hub.test");
   if (pathname === "/api/public/acme") return reply(200, TREE);
   if (pathname === "/api/public/duo") return reply(200, DUO);
+  if (pathname === "/api/public/solo") return reply(200, SOLO);
+  if (pathname === "/api/public/solo/page" && searchParams.get("path") === "one") {
+    return reply(200, { kind: "guide", path: "one", title: "Solo one", description: "", markdown: "", body: "Hello.\n", links: {}, url: "/one" });
+  }
   if (pathname === "/api/public/duo/page") {
     const path = searchParams.get("path") ?? "";
     const title = DUO_TITLES[path];
@@ -192,6 +202,43 @@ describe("US-H12.1 SCR-PUBLIC-DOCS languages", () => {
     await heading("Bắt đầu");
     expect(at).toBe("/duo/vi/start");
     await waitFor(() => expect(document.documentElement.lang).toBe("vi"));
+  });
+});
+
+describe("US-H12.5 SCR-PUBLIC-DOCS on the site's own domain", () => {
+  const NOT_FOUND = "This page doesn't exist or isn't public.";
+  /** The tag the hub adds to index.html on a site's domain. */
+  const onDomain = (site: string) => {
+    const meta = document.createElement("meta");
+    meta.name = "hub-site";
+    meta.content = site;
+    document.head.append(meta);
+  };
+  afterEach(() => document.querySelector('meta[name="hub-site"]')?.remove());
+
+  it("AC2: / opens the site, and its links have no site slug", async () => {
+    onDomain("solo");
+    open("/");
+    await heading("Solo one");
+    expect(at).toBe("/one");
+    expect(document.querySelector("a.logo")).toHaveAttribute("href", "/");
+    const menu = within(screen.getByRole("navigation", { name: "Public docs" }));
+    expect(menu.getByRole("link", { name: "Solo one" })).toHaveAttribute("href", "/one");
+    expect(menu.getByRole("link", { name: "Billing" })).toHaveAttribute("href", "/api/billing");
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  });
+
+  it("AC3, AC5: /login is a page that doesn't exist, and so is all of a site that isn't public", async () => {
+    onDomain("solo");
+    const { unmount } = open("/login");
+    expect(await screen.findByText(NOT_FOUND)).toBeInTheDocument();
+    expect(at).toBe("/login");
+    unmount();
+    document.querySelector('meta[name="hub-site"]')!.remove();
+    onDomain("");
+    open("/");
+    expect(await screen.findByText(NOT_FOUND)).toBeInTheDocument();
+    expect(at).toBe("/");
   });
 });
 

@@ -1,9 +1,10 @@
 // US-H5.5: the public site's slugs: SCR-WORKSPACE-SETTINGS's site slug and SCR-AUDIENCE-DIALOG's page slug. Who may
 // call each: ACCESS in auth/roles.ts; setting one also needs HUB_PUBLISH_ROLE (auth/publish.ts).
+// US-H12.5: and the site's own domain, an org admin's to set.
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { principalOf } from "../auth/hook";
 import type { Publish } from "../auth/publish";
-import { slugTargetOf, type SlugStore } from "../storage/slugs";
+import { domainOrigin, hostOf, hostOfUrl, slugTargetOf, type SlugStore } from "../storage/slugs";
 
 type At = { ws: string };
 const bodyOf = (body: unknown): Record<string, unknown> => (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
@@ -17,14 +18,26 @@ export interface SlugOptions {
 
 export const slugRoutes: FastifyPluginAsync<SlugOptions> = async (app, { slugs, publish, publicUrl }) => {
   const base = (req: FastifyRequest) => (publicUrl || `${req.protocol}://${req.host}`).replace(/\/+$/, "");
-  const siteView = async (req: FastifyRequest, ws: string, site: { slug: string | null; own: boolean }) => ({
-    ...site,
-    url: site.slug ? `${base(req)}/${site.slug}` : null,
-    publicDocs: publish.publicDocs,
-    canSet: await publish.can(req, ws),
+  const siteView = async (req: FastifyRequest, ws: string, site: { slug: string | null; own: boolean }) => {
+    const domain = await slugs.domain(ws);
+    return {
+      ...site,
+      domain,
+      url: !site.slug ? null : domain ? domainOrigin(domain, publicUrl, `${req.protocol}:`) : `${base(req)}/${site.slug}`,
+      publicDocs: publish.publicDocs,
+      canSet: await publish.can(req, ws),
+    };
+  };
+
+  // API-SITE-DOMAIN-SET — { domain: a host name | null }: 400 for a bad one, 409 for the hub's own host or another
+  // workspace's domain (US-H12.5/AC1)
+  app.put<{ Params: At }>("/api/workspaces/:ws/site/domain", { config: { apiId: "API-SITE-DOMAIN-SET" } }, async (req) => {
+    const ws = req.params.ws;
+    await slugs.setDomain(ws, bodyOf(req.body).domain, principalOf(req).user.id, [hostOfUrl(publicUrl), hostOf(req.host)]);
+    return siteView(req, ws, await slugs.site(ws));
   });
 
-  // API-SITE-SLUG-GET — the workspace's site slug (null: none yet), whether it is its own, and the site's URL
+  // API-SITE-SLUG-GET — the workspace's site slug (null: none yet), whether it is its own, its domain, and the site's URL
   app.get<{ Params: At }>("/api/workspaces/:ws/site", { config: { apiId: "API-SITE-SLUG-GET" } }, async (req) =>
     siteView(req, req.params.ws, await slugs.site(req.params.ws)));
 

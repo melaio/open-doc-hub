@@ -82,7 +82,21 @@ function SignedIn() {
   return <Outlet />;
 }
 
+/** US-H12.5: the site whose own domain this is, as the hub names it in index.html ("": not public); undefined on the hub's own host. */
+const ownSite = (): string | undefined => document.querySelector('meta[name="hub-site"]')?.getAttribute("content") ?? undefined;
+
 export function App() {
+  const own = ownSite();
+  // US-H12.5/AC3: SCR-PUBLIC-DOCS only: no sign-in and none of the app's screens.
+  if (own !== undefined) {
+    return (
+      <SessionProvider>
+        <Routes>
+          <Route path="/*" element={<PublicDocs own={own} />} />
+        </Routes>
+      </SessionProvider>
+    );
+  }
   return (
     <SessionProvider>
       <Routes>

@@ -7,6 +7,7 @@
 // through urlSlug, with `-2`, `-3`… on a clash with a sibling. Each change of a URL (a slug set, a guide moved, a collection renamed) stores the old URL with what it named
 // (a guide path, a collection id, a workspace id), never the new URL, so every old URL redirects in one hop to the
 // current one; an old URL a page answers again is dropped.
+// US-H12.5: a site may have its own domain (site_domains, unique on the hub), where its URLs have no `/<site>`.
 import { and, eq, isNull } from "drizzle-orm";
 import { urlSlug } from "@beepost-hub/format";
 import type { Database, Statement } from "../db";
@@ -62,6 +63,24 @@ export const siteUrl = (site: string, rest = ""): string =>
 export const siteApiUrl = (site: string, api: string): string => `/${enc(site)}/api/${enc(api)}`;
 export const siteEndpointUrl = (site: string, api: string, method: string, path: string): string =>
   `${siteApiUrl(site, api)}/${method.toUpperCase()}${path.split("/").map(enc).join("/")}`;
+
+/** Two labels or more, so never `localhost`; the last one not a number, so never an IP address. */
+const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?!\d+$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+/** US-H12.5: whether `host` (hostOf) can be a site's domain. */
+export const isDomain = (host: string): boolean => DOMAIN.test(host);
+/** A Host header's name: no port, no final dot, lower-case. */
+export const hostOf = (host: string): string => host.replace(/:\d+$/, "").replace(/\.$/, "").toLowerCase();
+/** The host of the hub's own URL (HUB_PUBLIC_URL). */
+export const hostOfUrl = (url?: string): string | undefined => (url && URL.canParse(url) ? hostOf(new URL(url).host) : undefined);
+/** A site's domain as an origin: https when the hub's own URL or the request's is. */
+export const domainOrigin = (domain: string, ...urls: (string | undefined)[]): string =>
+  `${urls.some((u) => u?.startsWith("https:")) ? "https" : "http"}://${domain}`;
+/** A `/<site>/…` URL as the site's own domain has it: without the site; any other URL as it is. */
+export function withoutSite(site: string, url: string): string {
+  const root = siteUrl(site);
+  if (url === root) return "/";
+  return url.startsWith(`${root}/`) ? url.slice(root.length) : url;
+}
 
 /** The target a request names: `page`, `folder` or `api`; 400 otherwise. */
 export function slugTargetOf(input: unknown): SlugTarget {
@@ -225,13 +244,52 @@ export class SlugStore {
     return { slug: after, own: slug !== null };
   }
 
-  /** Every live workspace that has a site, with its current slug, whoever reads it. */
-  async sites(): Promise<{ ws: string; site: string }[]> {
-    const w = this.t.workspaces;
-    const out: { ws: string; site: string }[] = [];
-    for (const { id, name } of await this.db.select({ id: w.id, name: w.name }).from(w).where(isNull(w.deletedAt))) {
+  /** US-H12.5: the workspace's own domain; null for none. */
+  async domain(ws: unknown): Promise<string | null> {
+    const { id } = await this.workspace(ws);
+    const sd = this.t.siteDomains;
+    const [row] = await this.db.select({ domain: sd.domain }).from(sd).where(eq(sd.workspaceId, id));
+    return row?.domain ?? null;
+  }
+
+  /**
+   * US-H12.5: the site whose domain `host` is; undefined when it is nobody's. Its slug is null while the workspace is in
+   * the trash or has no slug: the domain then answers nothing, and never the hub.
+   */
+  async ofDomain(host: string): Promise<{ site: string | null } | undefined> {
+    const { workspaces: w, siteDomains: sd } = this.t;
+    const [row] = await this.db.select({ id: w.id, name: w.name, deletedAt: w.deletedAt }).from(sd).innerJoin(w, eq(w.id, sd.workspaceId)).where(eq(sd.domain, host));
+    if (!row) return undefined;
+    return { site: row.deletedAt ? null : (await this.siteOfId(row.id, row.name)).slug };
+  }
+
+  /**
+   * US-H12.5/AC1 (API-SITE-DOMAIN-SET): sets the workspace's domain, or removes it with null or "". 400 for a bad host
+   * name, 409 for one of the hub's own hosts (`hubHosts`) or a domain another workspace has, in the trash too.
+   */
+  async setDomain(ws: unknown, input: unknown, user: string, hubHosts: (string | undefined)[]): Promise<void> {
+    const { id } = await this.workspace(ws);
+    const domain = input === null || input === "" ? null : typeof input === "string" ? input.toLowerCase() : "";
+    const statements: Statement[] = [{ sql: "DELETE FROM site_domains WHERE workspace_id = ?", params: [id] }];
+    if (domain !== null) {
+      if (!isDomain(domain)) throw new HubError(400, "a domain is a host name such as docs.example.com: no https://, port or path");
+      if (hubHosts.includes(domain)) throw new HubError(409, `${domain} is the hub's own host: pick another domain`);
+      const sd = this.t.siteDomains;
+      const [owner] = await this.db.select({ id: sd.workspaceId }).from(sd).where(eq(sd.domain, domain));
+      if (owner && owner.id !== id) throw new HubError(409, `another workspace has the domain ${domain}`);
+      statements.push({ sql: "INSERT INTO site_domains (workspace_id, domain, updated_by, updated_at) VALUES (?, ?, ?, ?)", params: [id, domain, user, now()] });
+    }
+    await this.database.batch(statements);
+  }
+
+  /** Every live workspace that has a site, with its current slug and its domain, whoever reads it. */
+  async sites(): Promise<{ ws: string; site: string; domain: string | null }[]> {
+    const { workspaces: w, siteDomains: sd } = this.t;
+    const out: { ws: string; site: string; domain: string | null }[] = [];
+    const rows = await this.db.select({ id: w.id, name: w.name, domain: sd.domain }).from(w).leftJoin(sd, eq(sd.workspaceId, w.id)).where(isNull(w.deletedAt));
+    for (const { id, name, domain } of rows) {
       const { slug } = await this.siteOfId(id, name);
-      if (slug) out.push({ ws: name, site: slug });
+      if (slug) out.push({ ws: name, site: slug, domain });
     }
     return out.sort((a, b) => a.site.localeCompare(b.site));
   }
