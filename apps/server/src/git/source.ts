@@ -984,7 +984,9 @@ export class GitSources {
     }
     let commit: string | null = null;
     if (paths.length) {
-      await local(["add", "-A", "--", ...paths.map((p) => `:(literal)${p}`), `:(exclude)*${HUB_STATE}/*`, ":(exclude)*.editors.json"]);
+      // The hub's state is unstaged after, not excluded here: with an exclude, some gits (seen with 2.39 and 2.50) skip new files two folders down.
+      await local(["add", "-A", "--", ...paths.map((p) => `:(literal)${p}`)]);
+      await local(["reset", "--quiet", "--", `:(glob)**/${HUB_STATE}/**`, ":(glob)**/.editors.json"]);
       const staged = await local(["diff", "--cached", "--quiet"]).then(() => false, () => true);
       if (staged) {
         const [from, to] = named;

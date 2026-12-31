@@ -110,6 +110,8 @@ beforeAll(async () => {
   await remote.repo("team", {
     "index.md": "# Team docs\n", "onboarding.md": "# Onboarding\n", "services/overview.md": "# All services\n",
   });
+  // Of its own: the pages restored in the hub are pushed to it.
+  await remote.repo("team-restored", { "index.md": "# Team docs\n", "services/overview.md": "# All services\n" });
   await remote.repo("team-with-billing", { "index.md": "# Team docs\n", "services/billing/runbook.md": "# Billing runbook\n" });
   await remote.repo("billing", { "index.md": "# Billing\n", "invoices.md": "# Invoices\n", "api/refunds.md": "# Refunds\n" });
   await remote.repo("billing-in-docs", {
@@ -336,7 +338,7 @@ describe("H14.3 API-SOURCE-DELETE of one source, API-SOURCE-LIST", () => {
 
   it("UC-002/AC5 with a repository at the root, the hub says the pages go to the trash, and they are restored from there", async () => {
     await workspace("binned");
-    await attachedRoot("binned", "team");
+    await attachedRoot("binned", "team-restored");
     const rootPages = pages(await tree("binned")).sort();
     const root = await rowAt("binned", "");
     await attached("binned", BILLING, "billing");
@@ -363,6 +365,9 @@ describe("H14.3 API-SOURCE-DELETE of one source, API-SOURCE-LIST", () => {
     expect(pages(await tree("binned")).sort()).toEqual([...rootPages, ...BILLING_PAGES].sort());
     expect(await textOf("binned", `${BILLING}/invoices`)).toBe("# Invoices\n");
     expect(await trashed("binned")).toEqual([]);
+    // Each is committed and pushed to the root's repository, two folders down too: git 2.39 left those out without an error.
+    const pushed = (await remote.since("team-restored", root.head as string)).flatMap((c) => c.files);
+    expect(pushed.sort()).toEqual(BILLING_PAGES.map((p) => `${p}.md`));
   }, 60_000);
 
   it("UC-002/3a detaching the root's repository keeps its pages, and the other repositories stay attached", async () => {
