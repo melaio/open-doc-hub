@@ -352,7 +352,8 @@ export class AudienceStore {
 
   /**
    * US-H5.3: a signed-in non-member's sight in workspace `ws`; undefined when no audience there shares anything with
-   * them (the workspace then answers them 404, as to anyone outside it).
+   * them (the workspace then answers them 404, as to anyone outside it). H13: a shared-only token's too, whatever role
+   * its user has.
    */
   async readerSight(userId: string, ws: unknown): Promise<Sight | undefined> {
     return this.sightIn(ws, () => this.sightOf(userId));

@@ -4,6 +4,9 @@ export type Role = "viewer" | "editor" | "owner";
 export const ROLES: readonly Role[] = ["viewer", "editor", "owner"];
 
 export const isRole = (value: unknown): value is Role => typeof value === "string" && (ROLES as readonly string[]).includes(value);
+/** H13: what an API token carries. `reader` (shared-only) is no workspace role: it reads what the docs audiences share, whoever its user is. */
+export type TokenRole = Role | "reader";
+export const isTokenRole = (value: unknown): value is TokenRole => value === "reader" || isRole(value);
 export const rank = (role: Role): number => ROLES.indexOf(role);
 export const lowerOf = (a: Role, b: Role): Role => (rank(a) <= rank(b) ? a : b);
 
@@ -235,6 +238,18 @@ export const ACCESS: Readonly<Record<string, Access>> = {
   "API-FORGE-CALLBACK": "session",
   "API-FORGE-DISCONNECT": "session",
 };
+
+/**
+ * H13: the only endpoints, `public` ones aside, that a shared-only (`reader`) token calls. Not ACCESS's `reader` rows: some of
+ * those write (comments, views), and `user` rows name every group. All of these only read; API-GUIDE-LINKS is a POST for its
+ * list of links, and API-MCP-ENDPOINT checks each tool itself.
+ */
+export const SHARED_ONLY: ReadonlySet<string> = new Set([
+  "API-AUTH-ME", "API-WORKSPACE-LIST", "API-BRAND-GET",
+  "API-GUIDE-TREE", "API-GUIDE-GET", "API-GUIDE-ENDPOINTS", "API-GUIDE-LINKS", "API-GUIDE-ASSET",
+  "API-APIREF-LIST", "API-APIREF-GET", "API-APIREF-SPEC",
+  "API-PAGE-MARKDOWN", "API-LLMS-TXT", "API-SEARCH-QUERY", "API-MCP-ENDPOINT",
+]);
 
 /** US-H4.1/AC3, AC4: whether an API token with `role` in its workspace may call endpoint `apiId` (./hook, for a token). */
 export function tokenMay(apiId: string, role: Role): boolean {

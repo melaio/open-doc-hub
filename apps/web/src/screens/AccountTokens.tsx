@@ -1,6 +1,7 @@
 // SCR-ACCOUNT-TOKENS — the signed-in user's API tokens for the CLI and CI: create one (its value shown once, with
 // Copy), see them with their last use, and revoke one (API-TOKEN-LIST, API-TOKEN-CREATE, API-TOKEN-DELETE,
-// API-WORKSPACE-LIST; US-H3.4). The top bar links it for every signed-in user.
+// API-WORKSPACE-LIST; US-H3.4). The top bar links it for every signed-in user. H13.3: a shared-only token (`reader`) for
+// an AI tool, the one kind a group reader can make; a new token comes with the MCP address and a setup to copy.
 import { useState, type FormEvent } from "react";
 import * as api from "../api";
 import { CopyIcon } from "../Icon";
@@ -8,21 +9,28 @@ import { Layout } from "../Layout";
 import { Screen } from "../Screen";
 import { ago, atLeast, messageOf, useLoad } from "../util";
 
+const kindOf = (role: api.Access) => (role === "reader" ? "Shared docs only" : role);
+
+/** The `mcpServers` entry that Cursor (mcp.json) and Claude Code (.mcp.json) read, for API-MCP-ENDPOINT. */
+const setupOf = (address: string, token: string) =>
+  JSON.stringify({ mcpServers: { beepost: { type: "http", url: address, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
+
 export function AccountTokens() {
   const tokens = useLoad(() => api.listTokens(), []);
   const workspaces = useLoad(() => api.listWorkspaces(), []);
   const [name, setName] = useState("");
   const [workspace, setWorkspace] = useState("");
-  const [role, setRole] = useState<api.Role>("viewer");
+  const [role, setRole] = useState<api.Access>("viewer");
   const [created, setCreated] = useState<{ name: string; token: string }>();
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"token" | "setup">();
   const [error, setError] = useState<string>();
-  // US-H5.3: tokens are for members; a workspace the caller only reads as a group reader is not offered.
-  const mine = (workspaces.data ?? []).filter((w) => w.role && w.role !== "reader");
+  const address = `${window.location.origin}/mcp`;
+  const mine = (workspaces.data ?? []).filter((w) => w.role);
   const top = mine.find((w) => w.name === workspace)?.role;
-  // A token can't have more than the caller's role in its workspace (the hub checks it again).
-  const roles = api.ROLES.filter((r) => atLeast(top, r));
-  const picked: api.Role = roles.includes(role) ? role : "viewer";
+  // A token can't have more than the caller's role in its workspace (the hub checks it again); a group reader has none
+  // there, so only the shared-only kind is left (UC-001/AC10).
+  const roles: api.Access[] = top ? [...api.ROLES.filter((r) => atLeast(top, r)), "reader"] : ["viewer"];
+  const picked = roles.includes(role) ? role : roles[0]!;
 
   async function act(change: () => Promise<void>) {
     setError(undefined);
@@ -40,7 +48,7 @@ export function AccountTokens() {
       const out = await api.createToken({ name: name.trim() || undefined, workspace, role: picked });
       // AC2: kept in this screen's state only: a reload no longer shows it.
       setCreated({ name: out.name, token: out.token });
-      setCopied(false);
+      setCopied(undefined);
       setName("");
     });
   }
@@ -50,11 +58,11 @@ export function AccountTokens() {
     void act(() => api.deleteToken(t.id));
   }
 
-  async function copy() {
+  async function copy(what: "token" | "setup") {
     if (!created) return;
     try {
-      await navigator.clipboard.writeText(created.token);
-      setCopied(true);
+      await navigator.clipboard.writeText(what === "token" ? created.token : setupOf(address, created.token));
+      setCopied(what);
     } catch (e) {
       setError(messageOf(e));
     }
@@ -67,7 +75,7 @@ export function AccountTokens() {
         <div className="head">
           <div>
             <h1>API tokens</h1>
-            <p className="muted">For the CLI and CI: a token reaches one workspace, with a role no higher than yours there.</p>
+            <p className="muted">For the CLI, CI and AI tools: a token reaches one workspace, with a role no higher than yours there. A “Shared docs only” token reads just the docs shared with you.</p>
           </div>
         </div>
         {shown && <p className="error" role="alert">{shown}</p>}
@@ -75,9 +83,13 @@ export function AccountTokens() {
           <div className="card" role="status">
             <p><b>Your new token {created.name}.</b> Copy it now: it will not be shown again.</p>
             <p><code>{created.token}</code></p>
+            <p>To connect an AI tool over MCP, use the address <code>{address}</code> with this token, or copy the setup into the tool's MCP config file. The setup contains the token.</p>
             <div className="actions">
-              <button type="button" className="btn small" aria-label="Copy token" onClick={() => void copy()}>
-                <CopyIcon />{copied ? "Copied" : "Copy"}
+              <button type="button" className="btn small" aria-label="Copy token" onClick={() => void copy("token")}>
+                <CopyIcon />{copied === "token" ? "Copied" : "Copy"}
+              </button>
+              <button type="button" className="btn small" aria-label="Copy setup" onClick={() => void copy("setup")}>
+                <CopyIcon />{copied === "setup" ? "Copied" : "Copy setup"}
               </button>
               <button type="button" className="btn small ghost" onClick={() => setCreated(undefined)}>Done</button>
             </div>
@@ -89,8 +101,8 @@ export function AccountTokens() {
             <option value="">Pick a workspace…</option>
             {mine.map((w) => <option key={w.name} value={w.name}>{`${w.name} (${w.role})`}</option>)}
           </select>
-          <select aria-label="Role" value={picked} onChange={(e) => setRole(e.target.value as api.Role)} disabled={!workspace}>
-            {(roles.length ? roles : (["viewer"] as api.Role[])).map((r) => <option key={r} value={r}>{r}</option>)}
+          <select aria-label="Role" value={picked} onChange={(e) => setRole(e.target.value as api.Access)} disabled={!workspace}>
+            {roles.map((r) => <option key={r} value={r}>{kindOf(r)}</option>)}
           </select>
           <button className="btn primary" disabled={!workspace}>Create token</button>
         </form>
@@ -105,7 +117,7 @@ export function AccountTokens() {
                 <tr key={t.id}>
                   <td>{t.name}</td>
                   <td>{t.workspace}</td>
-                  <td><span className={`pill role-${t.role}`}>{t.role}</span></td>
+                  <td><span className={`pill role-${t.role}`}>{kindOf(t.role)}</span></td>
                   <td>{new Date(t.createdAt).toLocaleDateString()}</td>
                   <td>{t.lastUsedAt ? ago(t.lastUsedAt) : "never"}</td>
                   <td className="actions">

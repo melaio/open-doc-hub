@@ -235,7 +235,7 @@ export async function buildApp(opts: HubOptions): Promise<FastifyInstance> {
     const slugs = new SlugStore(database, guides);
     // US-H1.3: one access check for every route, set before any route is registered.
     accessControl(app, auth, audiences);
-    await app.register(authRoutes, { auth });
+    await app.register(authRoutes, { auth, readers: audiences });
     await app.register(userRoutes, { auth });
     // US-H5.1: SCR-ADMIN-GROUPS; the audiences of US-H5.2 name these groups.
     await app.register(groupRoutes, { groups: new GroupService(database) });
@@ -312,14 +312,14 @@ export async function buildApp(opts: HubOptions): Promise<FastifyInstance> {
     await app.register(healthRoutes, { store });
     // US-H4.1: AI assistants, over MCP.
     const tools = opts.mcpTools ?? [
-      ...readTools({ store, guides, apiref, search }),
+      ...readTools({ store, guides, apiref, search, audiences }),
       ...guideTools({ store, guides, search, envSetup }),
       ...notebookTools({ store, search, envSetup }),
       ...deleteTools({ store, guides, search, envSetup, audiences, slugs }),
       ...runTools({ store, net, limits: opts.run?.limits }),
       ...openapiTools({ sync, search }),
     ];
-    if (opts.mcp ?? true) await app.register(mcpRoutes, { auth, tools });
+    if (opts.mcp ?? true) await app.register(mcpRoutes, { auth, audiences, tools });
     // US-H5.4/AC1: a public page's URL gets its title and description in the HTML head.
     await app.register(webRoutes, { dir: opts.webDir, site: publicSite });
     await app.ready();

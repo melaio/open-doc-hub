@@ -9,7 +9,7 @@
 import { randomBytes } from "node:crypto";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import type { RefNode } from "@beepost-hub/openapi";
-import { principalOf, sightOf } from "../auth/hook";
+import { principalOf, sharedWith, sightOf } from "../auth/hook";
 import type { AuthService } from "../auth/service";
 import type { ApiRefStore } from "../storage/apiref";
 import { ALL, type AudienceStore, type Sight } from "../storage/audience";
@@ -173,8 +173,9 @@ export const markdownRoutes: FastifyPluginAsync<MarkdownOptions> = async (app, {
     const visible = await auth.visibleWorkspaces(who);
     const all = (await store.listWorkspaces()).map((w) => w.name);
     const sights = new Map<string, Sight>(all.filter((n) => !visible || visible.has(n)).map((n) => [n, ALL]));
-    if (visible && !who.token && audiences) {
-      const read = await audiences.readerWorkspaces(who.user.id);
+    if (visible && audiences) {
+      // H13: for a shared-only token, its own workspace.
+      const read = await sharedWith(who, auth, audiences);
       for (const n of all) {
         if (sights.has(n) || !read.has(n)) continue;
         const sight = await audiences.readerSight(who.user.id, n);

@@ -2,7 +2,7 @@
 // shows only the caller's workspaces (all of them for an org admin). US-H3.1: owners rename the workspace and its
 // collections and transfer the workspace (SCR-WORKSPACE-SETTINGS). US-H3.2: owners delete either to the trash.
 import type { FastifyPluginAsync } from "fastify";
-import { principalOf } from "../auth/hook";
+import { principalOf, sharedWith } from "../auth/hook";
 import type { AuthService } from "../auth/service";
 import type { SearchService } from "../search";
 import type { AudienceStore } from "../storage/audience";
@@ -22,11 +22,12 @@ export const workspaceRoutes: FastifyPluginAsync<Options> = async (app, { store,
   });
 
   // API-WORKSPACE-LIST — each with the caller's role in it (US-H1.6/AC1; an org admin's session is owner everywhere).
-  // US-H5.3/AC2: a session also gets the workspaces whose docs are shared with it, as `reader`.
+  // US-H5.3/AC2: a session also gets the workspaces whose docs are shared with it, as `reader`; H13: a shared-only token
+  // its own one.
   app.get("/api/workspaces", { config: { apiId: "API-WORKSPACE-LIST" } }, async (req) => {
     const who = principalOf(req);
     const visible = await auth.visibleWorkspaces(who);
-    const read = visible && !who.token && audiences ? await audiences.readerWorkspaces(who.user.id) : new Set<string>();
+    const read = visible && audiences ? await sharedWith(who, auth, audiences) : new Set<string>();
     const all = await store.listWorkspaces();
     const shown = visible ? all.filter((w) => visible.has(w.name) || read.has(w.name)) : all;
     return {

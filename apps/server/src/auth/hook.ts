@@ -3,7 +3,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { ALL, type AudienceStore, type Sight } from "../storage/audience";
 import { HubError } from "../storage/errors";
-import { ACCESS, rank, type Access } from "./roles";
+import { ACCESS, rank, SHARED_ONLY, type Access } from "./roles";
 import type { AuthService, Principal } from "./service";
 
 declare module "fastify" {
@@ -20,6 +20,18 @@ export function sightOf(req: FastifyRequest): Sight {
   return req.sight ?? ALL;
 }
 
+/**
+ * US-H5.3: the workspaces whose audiences share docs with `who`, for the lists that span workspaces. H13: a shared-only
+ * token's own workspace at most; none for a member's token, which reaches its workspace by its role.
+ */
+export async function sharedWith(who: Principal, auth: AuthService, audiences: AudienceStore): Promise<Set<string>> {
+  if (who.token && who.token.role !== "reader") return new Set();
+  const read = await audiences.readerWorkspaces(who.user.id);
+  if (!who.token) return read;
+  const own = await auth.tokenWorkspace(who.token);
+  return new Set(own !== undefined && read.has(own) ? [own] : []);
+}
+
 /** Reads: no CSRF token needed. */
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -34,9 +46,13 @@ export function principalOf(req: Caller): Principal {
 export function accessControl(app: FastifyInstance, auth: AuthService, readers?: Pick<AudienceStore, "readerSight">): void {
   app.decorateRequest("principal", undefined);
   app.decorateRequest("sight", undefined);
-  // US-H5.3: a group reader signs in with a session; an API token reaches one workspace as a member only.
-  const readerOf = async (who: Principal, ws: unknown): Promise<Sight | undefined> =>
-    readers && !who.token ? readers.readerSight(who.user.id, ws) : undefined;
+  // US-H5.3: a group reader signs in with a session; a member's API token reaches one workspace as a member only.
+  // H13: a shared-only token reads its own workspace by the audiences, whatever role its user has.
+  const readerOf = async (who: Principal, ws: unknown): Promise<Sight | undefined> => {
+    if (!readers) return undefined;
+    if (who.token && (who.token.role !== "reader" || (await auth.tokenWorkspace(who.token)) !== ws)) return undefined;
+    return readers.readerSight(who.user.id, ws);
+  };
 
   app.addHook("onRoute", (route) => {
     const id = route.config?.apiId;
@@ -53,6 +69,8 @@ export function accessControl(app: FastifyInstance, auth: AuthService, readers?:
     if (access === "public") return;
     const who = await auth.principal(req.headers.authorization, req.headers.cookie);
     req.principal = who;
+    // H13: a shared-only token calls the endpoints of its list, which answer by the audiences; every other one refuses it.
+    if (who.token?.role === "reader" && !SHARED_ONLY.has(id)) throw new HubError(403, "a shared-only token can't call this endpoint");
     if (!SAFE.has(req.method)) auth.checkCsrf(who, req.headers["x-csrf-token"]);
     if (access === "user") return;
     if (access === "session" || access === "admin") {
