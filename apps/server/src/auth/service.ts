@@ -3,9 +3,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database, Tables } from "../db";
+import type { AudienceStore } from "../storage/audience";
 import { HubError } from "../storage/errors";
 import { Locks } from "../storage/files";
-import { isRole, lowerOf, rank, type Role } from "./roles";
+import { isRole, isTokenRole, lowerOf, rank, type Role, type TokenRole } from "./roles";
 import { hashSecret, randomToken, sameText, sha256, verifySecret } from "./secrets";
 
 export const SESSION_COOKIE = "hub_session";
@@ -30,11 +31,11 @@ export interface Principal {
   /** A session's stored id (the sha256 of the cookie's) and its CSRF token (AC7). */
   session?: { id: string; csrf: string };
   /** A token's id, workspace and role (AC6). */
-  token?: { id: string; workspaceId: string; role: Role };
+  token?: { id: string; workspaceId: string; role: TokenRole };
 }
 /** id: the user's id, which API-WORKSPACE-TRANSFER names (US-H3.1/AC4). */
 export interface Member { id: string; email: string; name: string; role: Role }
-export interface TokenInfo { id: string; name: string; workspace: string; role: Role; createdAt: string; lastUsedAt: string | null }
+export interface TokenInfo { id: string; name: string; workspace: string; role: TokenRole; createdAt: string; lastUsedAt: string | null }
 /** US-H3.3/AC1 (API-USER-WORKSPACES): where a user has access. */
 export interface UserAccess { workspaces: { name: string; role: Role }[]; tokens: number }
 export interface AuthLog { info(message: string): void; warn(message: string): void }
@@ -271,11 +272,11 @@ export class AuthService {
 
   // Workspace roles and members (AC4, AC5)
 
-  /** `p`'s role in workspace `wsName`: an org admin's session is owner everywhere; a token is capped by its role. */
+  /** `p`'s role in workspace `wsName`: an org admin's session is owner everywhere; a token is capped by its role, and a shared-only one has none. */
   async roleIn(p: Principal, wsName: unknown): Promise<Role | undefined> {
     const ws = typeof wsName === "string" ? await this.workspaceByName(wsName) : undefined;
     if (p.token) {
-      if (!ws || ws.id !== p.token.workspaceId) return undefined;
+      if (p.token.role === "reader" || !ws || ws.id !== p.token.workspaceId) return undefined;
       const own = p.user.admin ? "owner" : await this.memberRole(ws.id, p.user.id);
       return own && lowerOf(own, p.token.role);
     }
@@ -286,15 +287,21 @@ export class AuthService {
   /** The workspaces `p` sees in API-WORKSPACE-LIST; undefined means all of them (an org admin's session). */
   async visibleWorkspaces(p: Principal): Promise<Set<string> | undefined> {
     if (p.token) {
-      const [ws] = await this.db.select({ name: this.t.workspaces.name }).from(this.t.workspaces)
-        .where(and(eq(this.t.workspaces.id, p.token.workspaceId), isNull(this.t.workspaces.deletedAt)));
-      return new Set(ws && (await this.roleIn(p, ws.name)) ? [ws.name] : []);
+      const ws = await this.tokenWorkspace(p.token);
+      return new Set(ws && (await this.roleIn(p, ws)) ? [ws] : []);
     }
     if (p.user.admin) return undefined;
     const rows = await this.db.select({ name: this.t.workspaces.name }).from(this.t.members)
       .innerJoin(this.t.workspaces, eq(this.t.workspaces.id, this.t.members.workspaceId))
       .where(and(eq(this.t.members.userId, p.user.id), isNull(this.t.workspaces.deletedAt)));
     return new Set(rows.map((r) => r.name));
+  }
+
+  /** The name of a token's workspace; undefined once that is in the trash. */
+  async tokenWorkspace(token: { workspaceId: string }): Promise<string | undefined> {
+    const [ws] = await this.db.select({ name: this.t.workspaces.name }).from(this.t.workspaces)
+      .where(and(eq(this.t.workspaces.id, token.workspaceId), isNull(this.t.workspaces.deletedAt)));
+    return ws?.name;
   }
 
   /** A new workspace's creator is its first owner. */
@@ -368,16 +375,20 @@ export class AuthService {
 
   // API tokens (AC6)
 
-  /** API-TOKEN-CREATE: one workspace, a role no higher than the user's there; the token is in this answer only. */
-  async createToken(p: Principal, input: Record<string, unknown>): Promise<TokenInfo & { token: string }> {
+  /**
+   * API-TOKEN-CREATE: one workspace, a role no higher than the user's there; the token is in this answer only. H13: whoever
+   * reads the workspace's docs, as a member or through `readers`, may make a shared-only (`reader`) one.
+   */
+  async createToken(p: Principal, input: Record<string, unknown>, readers: Pick<AudienceStore, "readerSight">): Promise<TokenInfo & { token: string }> {
     const role = input.role;
-    if (!isRole(role)) throw new HubError(400, "role must be owner, editor or viewer");
+    if (!isTokenRole(role)) throw new HubError(400, "role must be owner, editor, viewer or reader");
     if (typeof input.workspace !== "string" || !input.workspace) throw new HubError(400, "workspace is required");
     const name = nameOf(input.name, "token");
     const ws = await this.workspaceByName(input.workspace);
     const own = ws && (await this.roleIn(p, ws.name));
-    if (!ws || !own) throw new HubError(404, `no workspace ${input.workspace}`);
-    if (rank(role) > rank(own)) throw new HubError(403, `your role in ${ws.name} is ${own}: a token can't have more`);
+    if (!ws || !(own || (await readers.readerSight(p.user.id, ws.name)))) throw new HubError(404, `no workspace ${input.workspace}`);
+    if (role !== "reader" && !own) throw new HubError(403, `${ws.name} shares only its docs with you: the token's role can only be reader`);
+    if (role !== "reader" && own && rank(role) > rank(own)) throw new HubError(403, `your role in ${ws.name} is ${own}: a token can't have more`);
     const id = randomBytes(8).toString("hex");
     const secret = randomToken();
     const createdAt = now();
@@ -397,7 +408,7 @@ export class AuthService {
       .innerJoin(this.t.workspaces, eq(this.t.workspaces.id, this.t.apiTokens.workspaceId))
       .where(and(eq(this.t.apiTokens.userId, userId), isNull(this.t.workspaces.deletedAt)))
       .orderBy(asc(this.t.apiTokens.createdAt));
-    return rows.map((r) => ({ ...r, role: r.role as Role }));
+    return rows.map((r) => ({ ...r, role: r.role as TokenRole }));
   }
 
   /** API-TOKEN-DELETE: revokes one of the user's tokens. */
@@ -511,7 +522,7 @@ export class AuthService {
     const m = TOKEN.exec(text);
     if (!m) return undefined;
     const [tok] = await this.db.select().from(this.t.apiTokens).where(eq(this.t.apiTokens.id, m[1]!));
-    if (!tok || !isRole(tok.role)) return undefined;
+    if (!tok || !isTokenRole(tok.role)) return undefined;
     const row = await this.userById(tok.userId);
     if (!row || row.disabledAt !== null || !(await verifySecret(tok.secretHash, m[2]!))) return undefined;
     // US-H3.4: SCR-ACCOUNT-TOKENS shows when the token was last used.

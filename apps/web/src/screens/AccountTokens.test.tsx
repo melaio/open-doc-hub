@@ -1,5 +1,6 @@
 // US-H3.4 — SCR-ACCOUNT-TOKENS against a mocked hub (fetch): the list never shows a secret (AC1), a new token is shown
-// once with Copy (AC2), Revoke asks first (AC3), and the top bar links the screen (AC4).
+// once with Copy (AC2), Revoke asks first (AC3), and the top bar links the screen (AC4). H13.3: shared-only tokens for a
+// group reader (UC-001/AC10) and for a member (UC-001/AC11).
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -23,7 +24,13 @@ async function hub(input: RequestInfo | URL, init: RequestInit = {}): Promise<Re
   if (method !== "GET") calls.push({ method, path: pathname, body });
   if (pathname === "/api/auth/me") return reply(200, { user: ME, csrfToken: "csrf-1" });
   if (pathname === "/api/workspaces") {
-    return reply(200, { workspaces: [{ name: "w", createdAt: "", role: "editor" }, { name: "docs", createdAt: "", role: "viewer" }] });
+    return reply(200, {
+      workspaces: [
+        { name: "w", createdAt: "", role: "editor" },
+        { name: "docs", createdAt: "", role: "viewer" },
+        { name: "partners", createdAt: "", role: "reader" },
+      ],
+    });
   }
   if (pathname === "/api/tokens" && method === "GET") return reply(200, { tokens });
   if (pathname === "/api/tokens" && method === "POST") {
@@ -109,5 +116,56 @@ describe("US-H3.4 SCR-ACCOUNT-TOKENS", () => {
   it("AC4: the top bar links the screen for a signed-in user", async () => {
     open();
     expect(await screen.findByRole("link", { name: "API tokens" })).toHaveAttribute("href", "/account/tokens");
+  });
+});
+
+describe("H13.3 SCR-ACCOUNT-TOKENS: shared-only tokens", () => {
+  const kinds = () => within(screen.getByLabelText("Role")).getAllByRole("option").map((o) => o.textContent);
+
+  it("UC-001/AC10: a group reader is offered only 'Shared docs only'; the token is shown once with the MCP address and a setup to copy", async () => {
+    const user = userEvent.setup();
+    const address = `${window.location.origin}/mcp`;
+    const view = open();
+    await screen.findByRole("option", { name: /^partners/ });
+    await user.selectOptions(screen.getByLabelText("Workspace"), "partners");
+    expect(kinds()).toEqual(["Shared docs only"]);
+
+    await user.type(screen.getByLabelText("Token name"), "my-ai");
+    await user.click(screen.getByRole("button", { name: "Create token" }));
+    expect(await screen.findByText(SECRET)).toBeInTheDocument();
+    expect(calls).toContainEqual({ method: "POST", path: "/api/tokens", body: { name: "my-ai", workspace: "partners", role: "reader" } });
+    expect(document.body.textContent).toContain(address);
+
+    await user.click(screen.getByRole("button", { name: "Copy setup" }));
+    const setup = await navigator.clipboard.readText();
+    expect(setup).toContain(address);
+    expect(setup).toContain(`Bearer ${SECRET}`);
+
+    view.unmount();
+    open();
+    expect(await screen.findByText("my-ai")).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(SECRET);
+    expect(screen.queryByRole("button", { name: "Copy setup" })).toBeNull();
+  });
+
+  it("UC-001/AC11: a member can choose 'Shared docs only' beside the roles they may give; the list shows each token's kind", async () => {
+    const user = userEvent.setup();
+    open();
+    await screen.findByRole("option", { name: "w (editor)" });
+    await user.selectOptions(screen.getByLabelText("Workspace"), "w");
+    expect(kinds().sort()).toEqual(["Shared docs only", "editor", "viewer"]);
+
+    await user.type(screen.getByLabelText("Token name"), "shared");
+    await user.selectOptions(screen.getByLabelText("Role"), "Shared docs only");
+    await user.click(screen.getByRole("button", { name: "Create token" }));
+    await vi.waitFor(() =>
+      expect(calls).toContainEqual({ method: "POST", path: "/api/tokens", body: { name: "shared", workspace: "w", role: "reader" } }));
+
+    const table = screen.getByRole("table", { name: "API tokens" });
+    const made = (await within(table).findByText("shared")).closest("tr")!;
+    expect(within(made).getByText("Shared docs only")).toBeInTheDocument();
+    const ci = within(table).getByText("ci").closest("tr")!;
+    expect(within(ci).getByText("viewer")).toBeInTheDocument();
+    expect(within(ci).queryByText("Shared docs only")).toBeNull();
   });
 });
