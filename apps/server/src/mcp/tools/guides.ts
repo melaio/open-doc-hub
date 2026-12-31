@@ -31,7 +31,7 @@ export function guideTools({ store, guides, search, envSetup }: GuideDeps): Tool
   return [
     tool({
       name: "create_guide",
-      description: "Writes a new Markdown guide (API-GUIDE-SAVE). Its folders are the groups of guide_tree, made when missing. Fails with \"already exists\" when the path is taken: use update_guide then.",
+      description: "Writes a new Markdown guide (API-GUIDE-SAVE). Its folders are the groups of guide_tree, made when missing. In a workspace with git repositories it is committed and pushed: git.mount in the answer is the folder of the repository that took it (\"\" for the one at the root), git.pushed whether it is there yet. Fails with \"already exists\" when the path is taken: use update_guide then.",
       apiId: "API-GUIDE-SAVE",
       input: { path: z.string().describe("The new guide's path, group first, e.g. getting-started/install"), text: TEXT },
       target: (a) => a.path,
@@ -44,7 +44,7 @@ export function guideTools({ store, guides, search, envSetup }: GuideDeps): Tool
     }),
     tool({
       name: "update_guide",
-      description: "Replaces a guide's whole Markdown file (API-GUIDE-SAVE). Needs the version from read_guide; when the guide has changed since, nothing is written and the error has the current version: read the guide again first.",
+      description: "Replaces a guide's whole Markdown file (API-GUIDE-SAVE). Needs the version from read_guide; when the guide has changed since, nothing is written and the error has the current version: read the guide again first. The answer's git is as for create_guide.",
       apiId: "API-GUIDE-SAVE",
       input: {
         path: z.string().describe("The guide's path from guide_tree, e.g. getting-started/install"),

@@ -43,7 +43,7 @@ export const trashRoutes: FastifyPluginAsync<Options> = async (app, { store, aut
     // HUB_ENV_SETUP_ROLE, as when an environment is deleted.
     if (e.env) await envSetup.check(req, e.workspace);
     // US-H4.6/AC3: a notebook or guide goes back to its path, or to `name` as its new path.
-    const item = await store.restoreTrash(req.params.id, req.body?.name, (g, to) => restoreGuide({ guides, search, audiences, slugs }, g, to));
+    const item = await store.restoreTrash(req.params.id, req.body?.name, (g, to) => restoreGuide({ guides, search, audiences, slugs }, g, to, principalOf(req).user.id));
     if (item.kind === "workspace") await search.restoredWorkspace(item.name);
     else if (item.kind === "collection") await search.collection(item.workspace, item.name);
     else if (item.kind === "notebook") await search.notebook(item.workspace, item.collection, item.name).catch(() => undefined);

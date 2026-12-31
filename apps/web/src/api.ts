@@ -507,6 +507,23 @@ export interface GitSourceInput { url: string; branch?: string; folder?: string;
 // API-SOURCE-GET — the attached repository, and the public half of a generated deploy key
 export const getSource = (ws: string): Promise<{ source: GitSource | null; deployKey: string | null }> => json(send("GET", `${wsUrl(ws)}/source`));
 
+/** API-SOURCE-LIST: mount is the guide folder it is shown at, "" for the root; attachedAt null: its clone failed (lastError). */
+export interface GitSourceListed extends GitSource { id: string; mount: string }
+
+// API-SOURCE-LIST — every repository attached to the workspace, in the order of their folders
+export const listSources = (ws: string): Promise<{ sources: GitSourceListed[] }> => json(send("GET", `${wsUrl(ws)}/sources`));
+
+export interface GitSourceList { parent: string; token?: string; branch?: string; folder?: string; urls: string[] }
+
+// API-SOURCE-SET-MANY — attaches each address at parent/<its name>; where each one goes, or why it is refused
+export const attachSources = (ws: string, list: GitSourceList): Promise<{ results: { url: string; mount?: string; error?: string }[] }> =>
+  json(send("POST", `${wsUrl(ws)}/sources/many`, { json: list }));
+
+// API-SOURCE-DELETE — of one repository by its id
+export async function removeSource(ws: string, id: string): Promise<void> {
+  await send("DELETE", `${wsUrl(ws)}/sources/${enc(id)}`);
+}
+
 // API-SOURCE-KEY — a new SSH deploy key; its public half
 export const newDeployKey = (ws: string): Promise<{ publicKey: string }> => json(send("POST", `${wsUrl(ws)}/source/key`));
 

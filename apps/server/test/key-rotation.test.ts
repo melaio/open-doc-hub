@@ -13,9 +13,11 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { newDeployKey } from "../src/git/run";
 import { SecretCipher } from "../src/secrets/cipher";
 import { ADMIN, collection, fixture, importBytes, NB, SECRET_KEY, startHub, type Hub, type StartOptions } from "./hub";
 import { Browser, KINDS, startForges, type FakeForges } from "./testdata/fake-forge";
+import { docsSources, olderDatabase, oldSource, workspaceIds } from "./testdata/older-sources";
 
 /** US-H11.2: a fake `ssh` that lets in only the deploy key in `authorized`; on PATH before src/git/run.ts reads it. */
 const sshDir = await vi.hoisted(async () => {
@@ -229,6 +231,42 @@ describe("US-H11.2/AC7 spec repositories in a key rotation", () => {
     const ssh = await h.app.inject({ method: "POST", url: REPOS, payload: { url: `git@specs.example.test:${join(root, "specs.git")}`, credential: "ssh" } });
     expect(ssh.statusCode, ssh.body).toBe(201);
     expect(ssh.json()).toMatchObject({ head, publicKey: made.json().publicKey });
+  });
+
+  it("H14.1/AC2: the token, deploy key and webhook secret of git sources carried over from an older database still work with the new key alone", async () => {
+    hub = await restart({ git });
+    expect((await hub.app.inject({ method: "POST", url: "/api/workspaces", payload: { name: "k" } })).statusCode).toBe(201);
+    for (const ws of ["w", "k"]) {
+      const guides = join(dir, ws, "guides");
+      await rm(guides, { recursive: true, force: true });
+      await cli(["clone", "-q", join(root, "specs.git"), guides], root);
+    }
+    const key = await newDeployKey("beepost-hub k");
+    await writeFile(join(sshDir, "authorized"), `${key.publicKey}\n`);
+    const { database } = hub.app.store;
+    const ids = await workspaceIds(database);
+    const cipher = SecretCipher.fromText(OLD);
+    const hooks = { w: "a".repeat(64), k: "b".repeat(64) };
+    await olderDatabase(database, [
+      oldSource(ids.w!, cipher, { url, credential: "token" }, { token: TOKEN, webhook: hooks.w }),
+      oldSource(ids.k!, cipher, { url: `git@specs.example.test:${join(root, "specs.git")}`, credential: "ssh", public_key: key.publicKey }, { ssh: key.privateKey, webhook: hooks.k }),
+    ]);
+    await stop();
+
+    // The first start on the older database is the one that rotates the key.
+    hub = await restart({ git, secretKey: NEW, secretKeyPrevious: OLD });
+    expect((await docsSources(hub.app.store.database)).map((r) => r.key_id)).toEqual([NEW_ID, NEW_ID]);
+    await stop();
+    hub = await restart({ git, secretKey: NEW });
+    const head = await push("after the carry-over");
+    for (const ws of ["w", "k"] as const) {
+      const info = await hub.app.inject({ method: "GET", url: `/api/workspaces/${ws}/source/webhook` });
+      expect(info.statusCode, info.body).toBe(200);
+      expect(info.json().secret).toBe(hooks[ws]);
+      const pulled = await hub.app.inject({ method: "POST", url: `/api/workspaces/${ws}/source/pull` });
+      expect(pulled.statusCode, `${ws} ${pulled.body}`).toBe(200);
+      expect(pulled.json()).toMatchObject({ result: "updated", head });
+    }
   });
 });
 

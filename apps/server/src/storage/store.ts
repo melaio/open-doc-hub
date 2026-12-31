@@ -10,7 +10,7 @@ import { cleanEnv, envProfiles, envVariables, infoOf, markSecret, MAX_SECRET_BYT
 import type { SecretService } from "../secrets/service";
 import { HubError } from "./errors";
 import { exists, Locks, readIfExists, versionOf, writeAtomic } from "./files";
-import { checkName, GUIDES_DIR, inside, isName, notebookPath, TRASH_DIR } from "./paths";
+import { checkName, GUIDES_DIR, inside, isName, notebookPath, SOURCES_DIR, TRASH_DIR } from "./paths";
 import { dropThreads, orphanThreads, reopenThreads } from "./threads";
 
 export interface WorkspaceInfo { name: string; createdAt: string }
@@ -109,6 +109,13 @@ async function jsonFiles(root: string, prefix = ""): Promise<string[]> {
   return out.sort();
 }
 
+/** 409 for a collection named as a folder the workspace keeps for itself: its guides (US-H2.1) and its repositories (H14.2). */
+function checkNotReserved(name: string, extra?: Record<string, unknown>): void {
+  const dir = name.toLowerCase();
+  if (dir !== GUIDES_DIR && dir !== SOURCES_DIR) return;
+  throw new HubError(409, `${dir} is the folder of the workspace's ${dir === GUIDES_DIR ? "guides" : "repositories"}: pick another collection name`, extra);
+}
+
 export class HubStore {
   private readonly locks = new Locks();
   /** US-H11.2: a workspace was deleted for good: its spec repositories' clones go too (set by app.ts). */
@@ -140,8 +147,7 @@ export class HubStore {
   async createCollection(wsName: unknown, name: unknown): Promise<CollectionInfo> {
     const ws = await this.workspace(wsName);
     const col = checkName("collection", name);
-    // US-H2.1: <workspace>/guides/ holds the workspace's guides.
-    if (col.toLowerCase() === GUIDES_DIR) throw new HubError(409, `${GUIDES_DIR} is the folder of the workspace's guides: pick another collection name`);
+    checkNotReserved(col);
     return this.locks.run(`collection:${ws.id}/${col}`, async () => {
       if (await this.collectionRow(ws.id, col)) throw new HubError(409, `collection ${ws.name}/${col} already exists`);
       await mkdir(join(this.dataDir, ws.name, col), { recursive: true });
@@ -196,7 +202,7 @@ export class HubStore {
     if (!row) throw new HubError(404, `no collection ${ws.name}/${col}`);
     const out = { workspace: ws.name, name: next, createdAt: row.createdAt, from: col };
     if (next === col) return out;
-    if (next.toLowerCase() === GUIDES_DIR) throw new HubError(409, `${GUIDES_DIR} is the folder of the workspace's guides: pick another collection name`);
+    checkNotReserved(next);
     return this.lockedBoth(`collection:${ws.id}/${col}`, `collection:${ws.id}/${next}`, async () => {
       const current = await this.collectionRow(ws.id, col);
       if (current?.id !== row.id) throw new HubError(404, `no collection ${ws.name}/${col}`);
@@ -347,7 +353,7 @@ export class HubStore {
         });
       }
       const ws = await this.liveWorkspace(e);
-      if (next.toLowerCase() === GUIDES_DIR) throw new HubError(409, `${GUIDES_DIR} is the folder of the workspace's guides: pick another collection name`, { name: next });
+      checkNotReserved(next, { name: next });
       return this.locks.run(`collection:${ws.id}/${next}`, async () => {
         if ((await this.collectionRow(ws.id, next)) || (await exists(join(this.dataDir, ws.name, next)))) throw taken(`collection ${ws.name}/${next}`);
         await this.moveDir(this.trashDir(id), join(this.dataDir, ws.name, next), `collection ${ws.name}/${next}`, async () => {
@@ -657,7 +663,10 @@ export class HubStore {
       const ws = (await this.workspaceRow(wsName)) ?? (await this.addWorkspace(wsName));
       for (const colName of await folders(join(this.dataDir, wsName))) {
         if (colName === GUIDES_DIR) continue; // US-H2.1: the workspace's guides, not a collection
-        const col = (await this.collectionRow(ws.id, colName)) ?? (await this.addCollection(ws.id, colName));
+        const found = await this.collectionRow(ws.id, colName);
+        // H14.2: the clones of its repositories, unless it is a collection from before the name was kept for them.
+        if (colName === SOURCES_DIR && !found) continue;
+        const col = found ?? (await this.addCollection(ws.id, colName));
         const dir = join(this.dataDir, wsName, colName);
         const known = new Set((await this.db.select({ path: this.t.notebooks.path }).from(this.t.notebooks)
           .where(eq(this.t.notebooks.collectionId, col.id))).map((r) => r.path));

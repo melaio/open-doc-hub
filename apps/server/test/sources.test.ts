@@ -266,14 +266,14 @@ describe("US-H7.5/AC3 API-SOURCE-GET and the stored credential", () => {
     expect(got.json()).toEqual({
       source: {
         url, branch: "main", folder: null, credential: "token", publicKey: null, lastPullAt: expect.any(String), lastPushAt: null,
-        head: heads.secret!.main, lastError: null, attachedAt: expect.any(String), attachedBy: expect.any(String),
+        head: heads.secret!.main, lastError: null, warning: null, attachedAt: expect.any(String), attachedBy: expect.any(String),
       },
       deployKey: null,
     });
     expect(got.body).not.toContain(TOKEN);
     const database = hub.app.store.database;
     const rows = await database.query<{ url: string; token: string | null; private_key: string | null; key_id: string | null }>(
-      "SELECT url, token, private_key, key_id FROM git_sources",
+      "SELECT url, token, private_key, key_id FROM docs_sources",
     );
     const row = rows.find((r) => r.url === url)!;
     expect(row.token).toBeTruthy();
@@ -419,7 +419,7 @@ describe("US-H7.5/AC6 roles, X-Api-Id, ACCESS and the table", () => {
   it("the git_sources table is created on this database (CI runs the file on SQLite and on Postgres)", async () => {
     const database = hub.app.store.database;
     expect(["sqlite", "postgres"]).toContain(database.dialect);
-    const rows = await database.query<{ workspace_id: string; state: string }>("SELECT workspace_id, state FROM git_sources");
+    const rows = await database.query<{ workspace_id: string; state: string }>("SELECT workspace_id, state FROM docs_sources");
     expect(rows.some((r) => r.state === "attached")).toBe(true);
   });
 });

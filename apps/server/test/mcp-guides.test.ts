@@ -1,10 +1,12 @@
 // US-H4.3 — the MCP tools that write guides and notebook docs, called with API tokens on the hub's own tool list. The hub
-// runs with HUB_ENV_SETUP_ROLE=owner, so an env's doc needs an owner, as on API-NOTEBOOK-SAVE.
+// runs with HUB_ENV_SETUP_ROLE=owner, so an env's doc needs an owner, as on API-NOTEBOOK-SAVE. H14.4 — the guide tools in a
+// workspace with git repositories, on the tokens' second workspace.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ROLES, type Role } from "../src/auth/roles";
-import { addUser, bearer, collection, fixture, importBytes, login, sha256, startHub, withSession, type Hub } from "./hub";
+import { addUser, bearer, collection, fixture, importBytes, login, setRole, sha256, startHub, withSession, type Hub } from "./hub";
+import { startGitRemote, type GitRemote } from "./testdata/git-remote";
 
 const WRITERS = ["create_guide", "update_guide", "edit_notebook_doc"];
 const guideText = (title: string, body: string) => `---\ntitle: ${title}\n---\n${body}\n`;
@@ -20,13 +22,16 @@ const TWINS = JSON.stringify({
 });
 
 let hub: Hub;
-const tokens = {} as Record<Role, string>;
+let remote: GitRemote;
+/** The token of each role in workspace w, and an editor's in workspace docs (H14.4). */
+type Caller = Role | "docs";
+const tokens = {} as Record<Caller, string>;
 
 function must(res: { statusCode: number; body: string }, code: number): void {
   if (res.statusCode !== code) throw new Error(`${res.statusCode} ${res.body}`);
 }
 
-async function rpc(role: Role, method: string, params: object = {}) {
+async function rpc(role: Caller, method: string, params: object = {}) {
   const res = await hub.raw(bearer(tokens[role], {
     method: "POST", url: "/mcp", headers: { accept: "application/json, text/event-stream" }, payload: { jsonrpc: "2.0", id: 1, method, params },
   }));
@@ -35,7 +40,7 @@ async function rpc(role: Role, method: string, params: object = {}) {
 }
 
 /** The tool's JSON answer; fails on a tool error. */
-async function call(role: Role, name: string, args: object = {}) {
+async function call(role: Caller, name: string, args: object = {}) {
   const result = await rpc(role, "tools/call", { name, arguments: args });
   expect(result.isError, JSON.stringify(result)).toBeFalsy();
   return JSON.parse(result.content[0].text);
@@ -62,7 +67,8 @@ function swapped(text: string, from: string, to: string): string {
 }
 
 beforeAll(async () => {
-  hub = await startHub(undefined, { envSetupRole: "owner" });
+  remote = await startGitRemote();
+  hub = await startHub(undefined, { envSetupRole: "owner", git: { allowPrivate: true, caFile: remote.caFile, pullInterval: 0 } });
   await collection(hub.app);
   for (const file of ["example-get.json", "example-post.json", "example.json", "meta-data.json", "cases.json", "escaped.json", "env/staging.json"]) {
     must(await importBytes(hub.app, file, fixture(file)), 201);
@@ -76,8 +82,11 @@ beforeAll(async () => {
     must(made, 201);
     tokens[role] = made.json().token;
   }
+}, 60_000);
+afterAll(async () => {
+  await hub?.close();
+  await remote?.close();
 });
-afterAll(() => hub.close());
 
 describe("US-H4.3/AC1 create_guide", () => {
   const text = guideText("Quickstart", "Install it, then run it.");
@@ -128,6 +137,44 @@ describe("US-H4.3/AC2 update_guide", () => {
     expect(e.status).toBe(400);
     expect(e.error).toContain("version");
     expect((await refused("editor", "update_guide", { path: "ops/nope", version: "v1", text: second })).status).toBe(404);
+  });
+});
+
+describe("H14.4 create_guide and update_guide in a workspace with repositories", () => {
+  const BILLING = "services/billing";
+  const AUTHOR = "editor <editor@hub.test>";
+  const path = `${BILLING}/faq`;
+
+  beforeAll(async () => {
+    must(await hub.app.inject({ method: "POST", url: "/api/workspaces", payload: { name: "docs" } }), 201);
+    await remote.repo("team", { "index.md": "# Team docs\n" });
+    await remote.repo("billing", { "index.md": "# Billing\n", "setup.md": "# Setup\n" });
+    for (const [mount, name] of [["", "team"], [BILLING, "billing"]] as const) {
+      must(await hub.app.inject({ method: "PUT", url: "/api/workspaces/docs/sources", payload: { mount, url: remote.url(name), credential: "none" } }), 200);
+    }
+    await setRole(hub, "editor@hub.test", "editor", "docs");
+    const session = await login(hub.raw, "editor@hub.test", "editor@hub.test-password");
+    const made = await hub.raw(withSession(session, { method: "POST", url: "/api/tokens", payload: { workspace: "docs", role: "editor" } }));
+    must(made, 201);
+    tokens.docs = made.json().token;
+  });
+
+  it("UC-003/AC2 a page created, then updated, at services/billing is committed and pushed there, and the answer names it", async () => {
+    const team = await remote.head("team");
+    let before = await remote.head("billing");
+    const text = guideText("FAQ", "Who pays?");
+    const made = await call("docs", "create_guide", { path, text });
+    expect(await remote.since("billing", before)).toEqual([{ author: AUTHOR, files: ["faq.md"] }]);
+    expect(await remote.text("billing", "faq.md")).toBe(text);
+    expect(made).toEqual({ path, title: "FAQ", version: sha256(text), created: true, git: { mount: BILLING, commit: await remote.head("billing"), pushed: true } });
+
+    before = await remote.head("billing");
+    const next = guideText("FAQ", "The customer pays.");
+    const saved = await call("docs", "update_guide", { path, version: made.version, text: next });
+    expect(await remote.since("billing", before)).toEqual([{ author: AUTHOR, files: ["faq.md"] }]);
+    expect(await remote.text("billing", "faq.md")).toBe(next);
+    expect(saved).toMatchObject({ path, created: false, git: { mount: BILLING, commit: await remote.head("billing"), pushed: true } });
+    expect(await remote.head("team")).toBe(team);
   });
 });
 
